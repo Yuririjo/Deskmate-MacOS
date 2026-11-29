@@ -1,0 +1,76 @@
+# Deskmate
+
+[English](README.md) · **Português** · [Español](README.es.md)
+
+App gratuito e de código aberto para a barra de menu do macOS que dá ajustes de verdade ao seu mouse:
+
+- **Remapeia botões** de qualquer mouse: botão do meio, laterais 4 e 5 e inclinação da roda para esquerda/direita. São 30 ações, entre elas organizar janelas, teclas de mídia, atalhos e abrir apps, arquivos ou páginas web.
+- **Bateria** na barra de menu, com aviso de carga baixa. Usa o nível que o macOS informa, ou um perfil para aparelhos que precisam dele.
+- **Níveis de DPI** para aparelhos que têm perfil.
+- Detecta mouses, teclados, telas externas, câmeras e dispositivos de áudio de qualquer marca.
+- Abre ao ligar o Mac. Sem ícone no Dock.
+- Fala **inglês, português (Brasil) e espanhol**, de acordo com o idioma do seu Mac.
+
+## Instalação
+1. Baixe `Deskmate.dmg` na página de Releases, abra e arraste o Deskmate para **Applications**.
+2. O app não é notarizado pela Apple (isso exige conta de desenvolvedor paga). Na primeira vez, **clique com o botão direito no app > Abrir > Abrir**.
+   Se o macOS bloquear mesmo assim: Ajustes do Sistema > Privacidade e Segurança > "Abrir mesmo assim".
+   Alternativa no Terminal: `xattr -dr com.apple.quarantine /Applications/Deskmate.app`.
+3. Conceda **Acessibilidade** quando a janela pedir (Ajustes do Sistema > Privacidade e Segurança > Acessibilidade). Sem ela, os botões não mudam. Os botões passam a funcionar assim que você liga a chave, sem reiniciar.
+4. Opcional: na engrenagem, ligue "Abrir ao ligar o Mac".
+
+Requer macOS 13 ou mais novo. Versão universal (Intel e Apple Silicon).
+
+**Desinstalar:** feche o app (menu > Sair), apague `Deskmate.app` de Applications e a pasta `~/Library/Application Support/Deskmate`.
+
+## Como usar
+- **Ícone na barra de menu:** bateria ao lado do ícone, cabeçalho com o estado do aparelho, seletor de DPI (quando o perfil tem níveis) e um submenu por botão.
+- **Janela "Abrir o Deskmate…":**
+  - **Meus dispositivos** mostra um cartão por aparelho. "Controle total" quer dizer que existe um perfil com registros. "Botões" é um mouse com remapeamento. "Detectado" é um aparelho que o app vê, mas ainda não controla.
+  - **Aba Botões:** um desenho do mouse e uma ação por botão. Aperte um botão de verdade e a linha dele acende.
+  - **Aba Desempenho:** níveis de DPI e bateria, quando houver.
+  - **Engrenagem:** abrir ao ligar, mostrar bateria na barra, aviso de bateria baixa, restaurar padrões.
+- As mudanças de botão valem para **todos os mouses** ligados ao Mac. Os botões esquerdo e direito nunca aparecem na lista, então você sempre consegue clicar.
+
+## Perfis (sem recompilar)
+Bateria e DPI não são padronizados entre aparelhos. Ensine um aparelho ao app com um perfil em `~/Library/Application Support/Deskmate/profiles.json`:
+
+1. Na tela inicial, toque em **Abrir profiles.json**.
+2. Abra um aparelho "Detectado" e toque em **Copiar trecho do perfil** para pegar um esqueleto com os ids de fabricante e produto.
+3. Cole em `profiles`, preencha os campos, salve e toque em **Recarregar perfis**.
+
+```json
+{
+  "name": "Meu mouse",
+  "type": "mouse",
+  "vid": "0x1234",
+  "pid": "0x0001",
+  "battery": "0x01",
+  "dpiRead": "0x02",
+  "dpiWrite": "0x03",
+  "dpi": { "1": 800, "2": 1600, "3": 2400 }
+}
+```
+
+Só preencha registros se souber o que fazem: escrever no registro errado muda a configuração do aparelho.
+A detecção só lê o registro do sistema (HID, USB e telas). `Deskmate --list` mostra o que foi detectado.
+
+## Limites
+- Telas, câmeras e teclados são reconhecidos, mas não controlados: seus protocolos (DDC/CI, UVC e outros) não estão implementados.
+- O remapeamento é global, não por aparelho.
+- Com vários aparelhos com perfil, a barra de menu mostra o primeiro.
+
+## Compilar do código
+`./build.sh` precisa de um certificado de assinatura no chaveiro (use `ID="Nome do certificado"`), ou `ID=-` para assinatura ad hoc. Com `ID=-`, a permissão de Acessibilidade se perde a cada build.
+`./release.sh` gera o `dist/Deskmate.dmg` universal.
+
+## Apoie
+Se o Deskmate ajudou você, um café ajuda a pagar meu tempo e as próximas ferramentas. É opcional, e tudo continua grátis.
+
+[☕ Buy me a coffee](https://buymeacoffee.com/yuririjo)
+
+## Aviso legal
+Deskmate é um app independente e não oficial. Não tem ligação com nenhum fabricante de hardware nem é apoiado por algum. Marcas e nomes de produtos são dos seus donos e aparecem só para identificar aparelhos. A fonte Roboto (Apache License 2.0) está em `Resources/Fonts/`.
+
+## Licença
+MIT (veja `LICENSE`).

@@ -1,0 +1,82 @@
+# Deskmate
+
+**English** · [Português](README.pt-BR.md) · [Español](README.es.md)
+
+A free, open-source menu bar app for macOS that gives your mouse real settings:
+
+- **Remap buttons** on any mouse: middle button, side buttons 4 and 5, and wheel tilt left/right. 30 actions, including window snapping, media keys, shortcuts, opening apps, files or web pages.
+- **Battery** in the menu bar, with a low-battery alert. It uses the level macOS reports, or a profile for devices that need one.
+- **DPI levels** for devices that have a profile.
+- Detects mice, keyboards, external displays, cameras and audio devices from any brand.
+- Opens at login. No Dock icon.
+- Speaks **English, Portuguese (Brazil) and Spanish**. It follows your Mac's language. To force one while testing: `DESKMATE_LANG=pt` (or `es`, `en`).
+
+## Install
+1. Download `Deskmate.dmg` from the Releases page, open it and drag Deskmate to **Applications**.
+2. The app is not notarized by Apple (that needs a paid developer account). The first time, **right-click the app > Open > Open**.
+   If macOS still blocks it: System Settings > Privacy & Security > "Open Anyway".
+   Terminal alternative: `xattr -dr com.apple.quarantine /Applications/Deskmate.app`.
+3. Grant **Accessibility** when the window asks (System Settings > Privacy & Security > Accessibility). Without it, buttons cannot change. Buttons start working as soon as you turn the switch on, with no restart.
+4. Optional: open the gear screen and turn on "Open at login".
+
+Requires macOS 13 or newer. Universal build (Intel and Apple Silicon).
+
+**Uninstall:** quit the app (menu > Quit), delete `Deskmate.app` from Applications and the folder `~/Library/Application Support/Deskmate`.
+
+## Using it
+- **Menu bar icon:** battery next to the icon, a header with the device status, a DPI selector (when a profile has levels) and one submenu per button.
+- **Open Deskmate… window:**
+  - **My devices** shows one card per device. "Full control" means a profile with registers exists. "Buttons" means a mouse with remapping. "Detected" means the app sees it but cannot control it yet.
+  - **Buttons tab:** a drawing of the mouse and one action per button. Press a real button and its row lights up.
+  - **Performance tab:** DPI levels and battery, when available.
+  - **Gear:** open at login, show battery in the menu bar, low-battery alert, restore defaults.
+- Button changes apply to **every mouse** connected to the Mac. The left and right buttons are never listed, so you can always click.
+
+## Profiles (no rebuild needed)
+Battery and DPI are not standard across devices. Teach the app a device with a profile in `~/Library/Application Support/Deskmate/profiles.json`:
+
+1. On the Home screen, tap **Open profiles.json**.
+2. Open a "Detected" device and tap **Copy profile snippet** for a skeleton with the vendor and product ids.
+3. Paste it into `profiles`, fill in the fields, save, then tap **Reload profiles**.
+
+```json
+{
+  "name": "My mouse",
+  "type": "mouse",
+  "vid": "0x1234",
+  "pid": "0x0001",
+  "battery": "0x01",
+  "dpiRead": "0x02",
+  "dpiWrite": "0x03",
+  "dpi": { "1": 800, "2": 1600, "3": 2400 }
+}
+```
+
+Only fill in registers if you know what they do: writing to the wrong register changes the device configuration.
+Detection only reads the system registry (HID, USB and displays). `Deskmate --list` prints what was detected.
+
+## Limits
+- Displays, cameras and keyboards are recognized but not controlled: their protocols (DDC/CI, UVC and others) are not implemented.
+- Remapping is global, not per device.
+- With several devices that have profiles, the menu bar shows the first one.
+
+## Translating
+All texts live in `Sources/Localization.swift`, keyed by the English text, with Portuguese and Spanish next to each key. To add a language, add a column and extend the `idioma` check at the top of the file. Code and comments stay in English.
+
+## Build from source
+`./build.sh` needs a code-signing certificate in your keychain (set `ID="Your Cert Name"`), or use `ID=-` for an ad-hoc signature. With `ID=-`, the Accessibility permission is lost on every build.
+`./release.sh` builds the universal `dist/Deskmate.dmg`.
+`swift`-based icon generator: compile `Resources/gerar-icone.swift` and run it from the `Resources` folder to regenerate `AppIcon.icns`.
+
+To check the look without opening a window: `build/Deskmate.app/Contents/MacOS/Deskmate --render <folder> [--demo]` writes PNGs (light and dark). With `--demo`, the Home shows example devices. System menus and switches show as yellow squares in those images; in the real window they are normal.
+
+## Support
+If Deskmate helped you, a coffee supports my time and the next tools. It is optional, and everything stays free.
+
+[☕ Buy me a coffee](https://buymeacoffee.com/yuririjo)
+
+## Legal
+Deskmate is an independent, unofficial app. It is not affiliated with or endorsed by any hardware maker. Brands and product names belong to their owners and appear only to identify devices. The Roboto font (Apache License 2.0) is in `Resources/Fonts/`.
+
+## License
+MIT (see `LICENSE`).

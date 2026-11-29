@@ -1,0 +1,411 @@
+import Cocoa
+import SwiftUI
+import ApplicationServices
+import IOKit.hid
+import ServiceManagement
+import UserNotifications
+
+// Remaps mouse buttons on macOS: middle, side buttons 4 and 5, and wheel tilt (left/right).
+// Detects devices (Dispositivos.swift) and controls what each profile in profiles.json allows.
+// shortcut: the event tap sees every mouse, with no per-device split. If it gets in the way of one mouse, filter by IOHIDDevice.
+
+struct Acao {
+    let nome: String
+    var tecla: CGKeyCode? = nil
+    var flags: CGEventFlags = []
+    var midia: Int32? = nil      // media key (NX_KEYTYPE_*)
+    var especial: String? = nil  // "duplo" (double click), "meio" (middle click) or "janela:esq|dir|max" (window snap)
+}
+let acoes: [String: Acao] = [
+    "padrao": Acao(nome: t("Default (original behavior)")),
+    "nada": Acao(nome: t("Disabled")),
+    "mission": Acao(nome: "Mission Control", tecla: 126, flags: .maskControl),
+    "janelas": Acao(nome: t("App windows"), tecla: 125, flags: .maskControl),
+    "espacoEsq": Acao(nome: t("Space to the left"), tecla: 123, flags: .maskControl),
+    "espacoDir": Acao(nome: t("Space to the right"), tecla: 124, flags: .maskControl),
+    "desktop": Acao(nome: t("Show Desktop"), tecla: 103, flags: .maskSecondaryFn),
+    "telaCheia": Acao(nome: t("Full screen / maximize window"), tecla: 3, flags: [.maskControl, .maskCommand]),
+    "bloquear": Acao(nome: t("Lock screen"), tecla: 12, flags: [.maskControl, .maskCommand]),
+    "spotlight": Acao(nome: "Spotlight", tecla: 49, flags: .maskCommand),
+    "captura": Acao(nome: t("Screenshot (selection)"), tecla: 21, flags: [.maskCommand, .maskShift]),
+    "copiar": Acao(nome: t("Copy"), tecla: 8, flags: .maskCommand),
+    "colar": Acao(nome: t("Paste"), tecla: 9, flags: .maskCommand),
+    "desfazer": Acao(nome: t("Undo"), tecla: 6, flags: .maskCommand),
+    "fechar": Acao(nome: t("Close window"), tecla: 13, flags: .maskCommand),
+    "novaAba": Acao(nome: t("New tab"), tecla: 17, flags: .maskCommand),
+    "zoomMais": Acao(nome: t("Zoom in"), tecla: 24, flags: .maskCommand),
+    "zoomMenos": Acao(nome: t("Zoom out"), tecla: 27, flags: .maskCommand),
+    "zoomZero": Acao(nome: t("Reset zoom"), tecla: 29, flags: .maskCommand),
+    "janelaEsq": Acao(nome: t("Window to the left half"), especial: "janela:esq"),
+    "janelaDir": Acao(nome: t("Window to the right half"), especial: "janela:dir"),
+    "janelaMax": Acao(nome: t("Window fills the screen"), especial: "janela:max"),
+    "playPause": Acao(nome: t("Play / pause"), midia: 16),
+    "proxima": Acao(nome: t("Next track"), midia: 17),
+    "anterior": Acao(nome: t("Previous track"), midia: 18),
+    "volMais": Acao(nome: "Volume +", midia: 0),
+    "volMenos": Acao(nome: "Volume −", midia: 1),
+    "mudo": Acao(nome: t("Mute"), midia: 7),
+    "duplo": Acao(nome: t("Double click"), especial: "duplo"),
+    "meio": Acao(nome: t("Middle click"), especial: "meio"),
+]
+let ordem = ["padrao", "nada", "mission", "janelas", "espacoEsq", "espacoDir", "desktop", "telaCheia", "bloquear", "spotlight", "captura",
+             "copiar", "colar", "desfazer", "fechar", "novaAba", "zoomMais", "zoomMenos", "zoomZero", "janelaEsq", "janelaDir", "janelaMax",
+             "playPause", "proxima", "anterior", "volMais", "volMenos", "mudo", "duplo", "meio"]
+
+// Keys: "2" = middle button, "3" = button 4, "4" = button 5, "L"/"R" = wheel tilt.
+// Value: action id, "abrir:<path>" (file, folder or app) or "url:<address>".
+let botoes = [("2", t("Middle button")), ("3", t("Button 4 (rear side button)")), ("4", t("Button 5 (front side button)")),
+              ("L", t("Tilt wheel left")), ("R", t("Tilt wheel right"))]
+let iconesDosBotoes = ["2": "circle.circle", "3": "arrow.left.square", "4": "arrow.right.square", "L": "arrow.left", "R": "arrow.right"]
+let arquivo = Perfis.pasta.appendingPathComponent("config.json")
+var config: [String: String] = Dictionary(uniqueKeysWithValues: botoes.map { ($0.0, "padrao") })
+if let d = try? Data(contentsOf: arquivo), let c = try? JSONDecoder().decode([String: String].self, from: d) { config.merge(c) { $1 } }
+func salvar() {
+    try? FileManager.default.createDirectory(at: arquivo.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? JSONEncoder().encode(config).write(to: arquivo)
+}
+
+func teclaMidia(_ k: Int32) {
+    for down in [true, false] {
+        let flags = NSEvent.ModifierFlags(rawValue: down ? 0xa00 : 0xb00)
+        let dados = Int((k << 16) | ((down ? 0xa : 0xb) << 8))
+        NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                           context: nil, subtype: 8, data1: dados, data2: -1)?.cgEvent?.post(tap: .cghidEventTap)
+    }
+}
+
+func cliqueSintetico(_ tipo: String) {
+    let pos = CGEvent(source: nil)?.location ?? .zero
+    let (botao, down, up): (CGMouseButton, CGEventType, CGEventType) = tipo == "meio"
+        ? (.center, .otherMouseDown, .otherMouseUp) : (.left, .leftMouseDown, .leftMouseUp)
+    for estado in 1...(tipo == "duplo" ? 2 : 1) {
+        for t in [down, up] {
+            let e = CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: pos, mouseButton: botao)
+            e?.setIntegerValueField(.mouseEventClickState, value: Int64(estado))
+            e?.post(tap: .cghidEventTap)
+        }
+    }
+}
+
+// Snaps the front window (mode "esq" left, "dir" right or "max" full) with the Accessibility API. Coordinates: origin at the top-left corner.
+func ajustarJanela(_ modo: String) {
+    guard let app = NSWorkspace.shared.frontmostApplication else { return }
+    let ax = AXUIElementCreateApplication(app.processIdentifier)
+    var ref: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(ax, kAXFocusedWindowAttribute as CFString, &ref) == .success, let janela = ref else { return }
+    let w = janela as! AXUIElement
+    var pRef: CFTypeRef?
+    var pos = CGPoint.zero
+    if AXUIElementCopyAttributeValue(w, kAXPositionAttribute as CFString, &pRef) == .success, let v = pRef { AXValueGetValue(v as! AXValue, .cgPoint, &pos) }
+    let alturaTotal = NSScreen.screens[0].frame.height
+    let tela = NSScreen.screens.first { t in
+        CGRect(x: t.frame.minX, y: alturaTotal - t.frame.maxY, width: t.frame.width, height: t.frame.height).contains(CGPoint(x: pos.x + 10, y: pos.y + 10))
+    } ?? NSScreen.main ?? NSScreen.screens[0]
+    let v = tela.visibleFrame
+    var alvo = CGRect(x: v.minX, y: alturaTotal - v.maxY, width: v.width, height: v.height)
+    if modo == "esq" { alvo.size.width /= 2 } else if modo == "dir" { alvo.origin.x += v.width / 2; alvo.size.width /= 2 }
+    var p = alvo.origin, t = alvo.size
+    // position, size, then position again: some apps move the window when it is resized
+    if let a = AXValueCreate(.cgPoint, &p) { AXUIElementSetAttributeValue(w, kAXPositionAttribute as CFString, a) }
+    if let b = AXValueCreate(.cgSize, &t) { AXUIElementSetAttributeValue(w, kAXSizeAttribute as CFString, b) }
+    if let a = AXValueCreate(.cgPoint, &p) { AXUIElementSetAttributeValue(w, kAXPositionAttribute as CFString, a) }
+}
+
+func disparar(_ id: String) {
+    if id.hasPrefix("abrir:") { NSWorkspace.shared.open(URL(fileURLWithPath: String(id.dropFirst(6)))); return }
+    if id.hasPrefix("url:") { if let u = URL(string: String(id.dropFirst(4))) { NSWorkspace.shared.open(u) }; return }
+    guard let a = acoes[id] else { return }
+    if let m = a.midia { teclaMidia(m); return }
+    if let e = a.especial { e.hasPrefix("janela:") ? ajustarJanela(String(e.dropFirst(7))) : cliqueSintetico(e); return }
+    guard let k = a.tecla else { return }
+    // arrow keys (123 to 126) only trigger system shortcuts if the event also carries Fn and "numeric pad"
+    let seta = (123...126).contains(Int(k))
+    let fonte = CGEventSource(stateID: .hidSystemState)
+    for down in [true, false] {
+        let e = CGEvent(keyboardEventSource: fonte, virtualKey: k, keyDown: down)
+        e?.flags = seta ? a.flags.union([.maskSecondaryFn, .maskNumericPad]) : a.flags
+        e?.post(tap: .cghidEventTap)
+    }
+}
+
+// Tells the window which button was pressed (to highlight it in the drawing). Kept off the tap path so the click is not delayed.
+func destacar(_ chave: String) { DispatchQueue.main.async { NotificationCenter.default.post(name: .dmmBotao, object: chave) } }
+
+var ultimaInclinacao = Date.distantPast
+let callback: CGEventTapCallBack = { _, tipo, evento, _ in
+    if tipo == .tapDisabledByTimeout || tipo == .tapDisabledByUserInput { return Unmanaged.passUnretained(evento) }
+    if tipo == .scrollWheel {
+        // wheel tilt = stepped horizontal scroll (not continuous, so trackpads are ignored)
+        let h = evento.getIntegerValueField(.scrollWheelEventDeltaAxis2)
+        guard evento.getIntegerValueField(.scrollWheelEventIsContinuous) == 0, h != 0 else { return Unmanaged.passUnretained(evento) }
+        let chave = h > 0 ? "R" : "L" // confirmed by testing: positive delta = right
+        destacar(chave)
+        guard let id = config[chave], id != "padrao" else { return Unmanaged.passUnretained(evento) }
+        if id != "nada", Date().timeIntervalSince(ultimaInclinacao) > 0.3 { ultimaInclinacao = Date(); disparar(id) }
+        return nil
+    }
+    let n = String(evento.getIntegerValueField(.mouseEventButtonNumber))
+    guard ["2", "3", "4"].contains(n) else { return Unmanaged.passUnretained(evento) }
+    if tipo == .otherMouseDown { destacar(n) }
+    guard let id = config[n], id != "padrao" else { return Unmanaged.passUnretained(evento) }
+    if tipo == .otherMouseDown, id != "nada" { disparar(id) }
+    return nil // swallow the original click (down and up)
+}
+
+// Register read/write: request [0x12, ID, data, 0...] and the reply comes in the same report (byte 2 = value).
+// shortcut: opens the device on every call. Always call off the main queue (the device may be slow to wake).
+// Warning: a profile's write register changes the device configuration. Only call it with valid data.
+func lerRegistro(_ vid: Int, _ pid: Int, _ id: UInt8, dado: UInt8 = 0) -> [UInt8]? {
+    let m = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
+    IOHIDManagerSetDeviceMatching(m, [kIOHIDVendorIDKey: vid, kIOHIDProductIDKey: pid] as CFDictionary)
+    IOHIDManagerOpen(m, IOOptionBits(kIOHIDOptionsTypeNone))
+    defer { IOHIDManagerClose(m, IOOptionBits(kIOHIDOptionsTypeNone)) }
+    guard let d = (IOHIDManagerCopyDevices(m) as? Set<IOHIDDevice>)?.first,
+          IOHIDDeviceOpen(d, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else { return nil }
+    defer { IOHIDDeviceClose(d, IOOptionBits(kIOHIDOptionsTypeNone)) }
+    var req = [UInt8](repeating: 0, count: 16); req[0] = 0x12; req[1] = id; req[2] = dado
+    guard IOHIDDeviceSetReport(d, kIOHIDReportTypeFeature, 0x12, req, 16) == kIOReturnSuccess else { return nil }
+    var buf = [UInt8](repeating: 0, count: 16); var len = 16
+    guard IOHIDDeviceGetReport(d, kIOHIDReportTypeFeature, 0x12, &buf, &len) == kIOReturnSuccess,
+          len >= 3, buf[0] == 0x12, buf[1] == id else { return nil }
+    return buf
+}
+
+// The UI only reads the cache (dispositivosAchados and leituras); the real read runs on its own queue.
+let filaHID = DispatchQueue(label: "deskmate.hid")
+func aplicar(_ s: Snapshot) { dispositivosAchados = s.dispositivos; leituras = s.leituras; verificarBateria(); mudou() }
+func atualizarLeitura() { filaHID.async { let s = lerTudo(); DispatchQueue.main.async { aplicar(s) } } }
+
+func nomeDaAcao(_ id: String) -> String {
+    if id.hasPrefix("abrir:") { return t("Open: ") + (id.dropFirst(6) as Substring).split(separator: "/").last.map(String.init)! }
+    if id.hasPrefix("url:") { return t("Page: ") + id.dropFirst(4) }
+    return acoes[id]?.nome ?? id
+}
+
+// Low battery alert (20% or less). It fires again only after the charge goes above 25%.
+var avisouBateria = false
+func verificarBateria() {
+    guard config["avisoBateria"] == "1", let b = leitura.bateria else { return }
+    if b > 25 { avisouBateria = false }
+    guard b <= 20, !avisouBateria else { return }
+    avisouBateria = true
+    let c = UNMutableNotificationContent()
+    c.title = tf("Device battery at %d%%", b); c.body = t("Charge it soon.")
+    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "bateria", content: c, trigger: nil))
+}
+func definirAvisoBateria(_ ligado: Bool) {
+    if ligado { UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in } }
+    config["avisoBateria"] = ligado ? "1" : "0"; salvar(); avisouBateria = false; mudou(); verificarBateria()
+}
+func definirMostrarBateria(_ ligado: Bool) { config["mostrarBateria"] = ligado ? "1" : "0"; salvar(); mudou() }
+
+// Actions shared by the menu and the settings window.
+func definirAcao(_ chave: String, _ id: String) { config[chave] = id; salvar(); mudou() }
+func restaurarTudo() { for (chave, _) in botoes { config[chave] = "padrao" }; salvar(); mudou() }
+// Writes the DPI level to the register defined by the device profile. Only accepts levels listed in the profile.
+func definirNivelDPI(_ n: Int, _ d: Dispositivo? = nil) {
+    guard let p = (d ?? dispositivoPrincipal)?.perfil, let escrita = p.dpiEscritaN, p.niveis.contains(where: { $0.0 == n }) else { return }
+    filaHID.async {
+        if lerRegistro(p.vidN, p.pidN, escrita, dado: UInt8(n)) == nil { print("Failed to set DPI") }
+        atualizarLeitura()
+    }
+}
+func alternarAberturaNoLogin() {
+    do {
+        if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() }
+    } catch { print("Failed to change launch at login: \(error)") }
+    mudou()
+}
+func escolherArquivoPara(_ chave: String) {
+    NSApp.activate(ignoringOtherApps: true)
+    let p = NSOpenPanel()
+    p.canChooseFiles = true; p.canChooseDirectories = true; p.allowsMultipleSelection = false
+    p.message = t("Choose the file, folder or app this button will open")
+    if p.runModal() == .OK, let u = p.url { definirAcao(chave, "abrir:" + u.path) }
+}
+func escolherPaginaPara(_ chave: String) {
+    NSApp.activate(ignoringOtherApps: true)
+    let a = NSAlert()
+    a.messageText = t("Web page address")
+    a.informativeText = t("Example: https://www.apple.com")
+    let campo = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24)); a.accessoryView = campo
+    a.addButton(withTitle: t("Save")); a.addButton(withTitle: t("Cancel"))
+    guard a.runModal() == .alertFirstButtonReturn else { return }
+    var t = campo.stringValue.trimmingCharacters(in: .whitespaces)
+    if !t.contains("://") { t = "https://" + t }
+    guard URL(string: t)?.host != nil else { return } // invalid address: do not save
+    definirAcao(chave, "url:" + t)
+}
+func recarregarPerfis() { Perfis.carregar(); atualizarLeitura() }
+func abrirPastaDePerfis() { Perfis.carregar(); NSWorkspace.shared.activateFileViewerSelecting([Perfis.arquivo]) }
+// Copies a snippet ready to paste into profiles.json. It leaves registers empty: filling them requires knowing what each one does.
+func copiarTrechoDePerfil(_ d: Dispositivo) {
+    let trecho = """
+    {
+      "name": "\(d.nome)",
+      "type": "\(d.tipo.rawValue.lowercased())",
+      "vid": "0x\(String(format: "%04X", d.vid))",
+      "pid": "0x\(String(format: "%04X", d.pid))"
+    }
+    """
+    NSPasteboard.general.clearContents(); NSPasteboard.general.setString(trecho, forType: .string)
+}
+
+var menuDaBarra: NSMenu?
+func fecharMenuDaBarra() { menuDaBarra?.cancelTracking() }
+
+final class Delegado: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    var tap: CFMachPort?
+    var menuAberto = false
+    var reconstruirDepois = false
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        Perfis.carregar()
+        montarMenuPrincipal()
+        montarMenu(); atualizarBarra()
+        NotificationCenter.default.addObserver(forName: .dmmMudou, object: nil, queue: .main) { [weak self] _ in self?.aoMudar() }
+        atualizarLeitura()
+        Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in atualizarLeitura() }
+        let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary
+        if !AXIsProcessTrustedWithOptions(opts) { // first run: the macOS dialog appears and the window guides the rest
+            print("Waiting for Accessibility permission…"); Janela.mostrar()
+        }
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] t in
+            guard let self, AXIsProcessTrusted() else { return }
+            if self.tap == nil { self.ligarTap() }
+            if self.tap != nil { t.invalidate(); mudou() }
+        }
+    }
+
+    func ligarTap() {
+        let tipos: [CGEventType] = [.otherMouseDown, .otherMouseUp, .scrollWheel]
+        let mask = tipos.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
+        tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: mask, callback: callback, userInfo: nil)
+        guard let tap else { print("Failed to create the event tap"); return }
+        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        print("Event tap on")
+    }
+
+    // App main menu (invisible to menu bar users, but enables ⌘W, ⌘Q and ⌘, when the window is in front).
+    func montarMenuPrincipal() {
+        let raiz = NSMenu(), appItem = NSMenuItem(), am = NSMenu()
+        am.addItem(withTitle: t("Open Deskmate…"), action: #selector(abrirAjustes), keyEquivalent: ",").target = self
+        am.addItem(.separator())
+        am.addItem(withTitle: t("Close window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        am.addItem(withTitle: t("Quit Deskmate"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = am; raiz.addItem(appItem)
+        NSApp.mainMenu = raiz
+    }
+
+    func aoMudar() {
+        atualizarBarra()
+        if menuAberto { reconstruirDepois = true } else { montarMenu() } // do not swap the menu while it is open
+    }
+
+    // Menu bar icon: shows the battery beside it and warns when permission is missing or no device with battery/DPI shows up.
+    func atualizarBarra() {
+        guard let b = item.button else { return }
+        let e = Estado.compartilhado
+        b.image = NSImage(systemSymbolName: e.permissao ? "computermouse" : "exclamationmark.triangle", accessibilityDescription: nil)
+        b.appearsDisabled = e.permissao && !e.conectado
+        var rotulo = e.permissao ? "Deskmate" : t("Deskmate: Accessibility permission missing")
+        if config["mostrarBateria"] != "0", let bat = e.bateria {
+            b.attributedTitle = NSAttributedString(string: " \(bat)%", attributes: [
+                .foregroundColor: bat <= 20 ? NSColor.systemOrange : NSColor.labelColor, .font: NSFont.menuBarFont(ofSize: 0)])
+            b.imagePosition = .imageLeading
+            rotulo += tf(", battery %d percent", bat)
+        } else {
+            b.attributedTitle = NSAttributedString(string: ""); b.imagePosition = .imageOnly
+        }
+        b.setAccessibilityLabel(rotulo)
+    }
+
+    func itemComView<V: View>(_ v: V, _ largura: CGFloat, _ altura: CGFloat) -> NSMenuItem {
+        let h = NSHostingView(rootView: v)
+        h.frame = NSRect(x: 0, y: 0, width: largura, height: altura)
+        h.autoresizingMask = [.width] // follows the menu width
+        let i = NSMenuItem(); i.view = h
+        return i
+    }
+
+    func montarMenu() {
+        let menu = NSMenu()
+        menu.addItem(itemComView(CabecalhoMenu(), 290, 66))
+        if !(dispositivoPrincipal?.perfil?.niveis.isEmpty ?? true) { menu.addItem(itemComView(SeletorDPIMenu(), 290, 62)) }
+        menu.addItem(.separator())
+        for (chave, titulo) in botoes {
+            let sub = NSMenu()
+            for id in ordem {
+                let m = NSMenuItem(title: acoes[id]!.nome, action: #selector(escolher(_:)), keyEquivalent: "")
+                m.target = self; m.representedObject = [chave, id]
+                m.state = config[chave] == id ? .on : .off
+                sub.addItem(m)
+            }
+            sub.addItem(.separator())
+            for (rotulo, sel) in [(t("Open file, folder or app…"), #selector(escolherArquivo(_:))), (t("Open web page…"), #selector(escolherPagina(_:)))] {
+                let m = NSMenuItem(title: rotulo, action: sel, keyEquivalent: ""); m.target = self; m.representedObject = chave
+                sub.addItem(m)
+            }
+            let personalizada = config[chave]!.hasPrefix("abrir:") || config[chave]!.hasPrefix("url:")
+            if personalizada { let m = NSMenuItem(title: "✓ " + nomeDaAcao(config[chave]!), action: nil, keyEquivalent: ""); m.isEnabled = false; sub.addItem(m) }
+            let pai = NSMenuItem(title: "\(titulo): \(nomeDaAcao(config[chave]!))", action: nil, keyEquivalent: "")
+            pai.image = NSImage(systemSymbolName: iconesDosBotoes[chave] ?? "computermouse", accessibilityDescription: nil)
+            pai.submenu = sub
+            menu.addItem(pai)
+        }
+        menu.addItem(.separator())
+        // detected devices
+        let ds = NSMenu()
+        for d in dispositivosAchados {
+            let m = NSMenuItem(title: "\(d.nome) — \(d.tipo.nome)", action: nil, keyEquivalent: "")
+            m.image = NSImage(systemSymbolName: d.tipo.icone, accessibilityDescription: nil); m.isEnabled = false
+            ds.addItem(m)
+        }
+        if dispositivosAchados.isEmpty { let m = NSMenuItem(title: t("No devices found"), action: nil, keyEquivalent: ""); m.isEnabled = false; ds.addItem(m) }
+        let dsItem = NSMenuItem(title: tf("Devices (%d)", dispositivosAchados.count), action: nil, keyEquivalent: ""); dsItem.submenu = ds
+        dsItem.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: nil)
+        menu.addItem(dsItem)
+        let ajustes = NSMenuItem(title: t("Open Deskmate…"), action: #selector(abrirAjustes), keyEquivalent: ",")
+        ajustes.target = self; ajustes.image = NSImage(systemSymbolName: "macwindow", accessibilityDescription: nil)
+        menu.addItem(ajustes)
+        let barra = NSMenuItem(title: t("Show battery in menu bar"), action: #selector(alternarBateriaNaBarra), keyEquivalent: "")
+        barra.image = NSImage(systemSymbolName: "battery.100", accessibilityDescription: nil)
+        barra.target = self; barra.state = config["mostrarBateria"] != "0" ? .on : .off
+        menu.addItem(barra)
+        menu.addItem(withTitle: "Sair", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.delegate = self
+        item.menu = menu; menuDaBarra = menu
+    }
+
+    func menuWillOpen(_ menu: NSMenu) { menuAberto = true; atualizarLeitura() }
+    func menuDidClose(_ menu: NSMenu) {
+        menuAberto = false
+        if reconstruirDepois { reconstruirDepois = false; montarMenu() }
+    }
+
+    @objc func escolher(_ s: NSMenuItem) { if let p = s.representedObject as? [String] { definirAcao(p[0], p[1]) } }
+    @objc func escolherArquivo(_ s: NSMenuItem) { if let c = s.representedObject as? String { escolherArquivoPara(c) } }
+    @objc func escolherPagina(_ s: NSMenuItem) { if let c = s.representedObject as? String { escolherPaginaPara(c) } }
+    @objc func alternarBateriaNaBarra() { definirMostrarBateria(config["mostrarBateria"] == "0") }
+    @objc func abrirAjustes() { Janela.mostrar() }
+}
+
+setvbuf(stdout, nil, _IOLBF, 0) // real-time log
+if let i = CommandLine.arguments.firstIndex(of: "--render"), i + 1 < CommandLine.arguments.count {
+    _ = NSApplication.shared
+    MainActor.assumeIsolated { renderizar(CommandLine.arguments[i + 1], demo: CommandLine.arguments.contains("--demo")) }
+    exit(0)
+}
+if CommandLine.arguments.contains("--list") { // read-only: only reads the system registry
+    Perfis.carregar()
+    for d in detectarDispositivos() { print("\(d.codigo)  \(d.tipo.rawValue)  \(d.nome)  [\(d.conexao)]  buttons=\(d.gerenciavel) profile=\(d.controlavel) battery=\(d.bateriaSistema.map(String.init) ?? "-")") }
+    exit(0)
+}
+registrarFontes()
+print("started; Accessibility granted: \(AXIsProcessTrusted())")
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let del = Delegado(); app.delegate = del
+app.run()
