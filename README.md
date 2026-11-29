@@ -7,7 +7,7 @@ A free, open-source menu bar app for macOS that gives your mouse real settings:
 - **Remap buttons** on any mouse: middle button, side buttons 4 and 5, and wheel tilt left/right. 32 actions in categories (navigation, productivity, system, windows, media, zoom, clicks), including back/forward, window snapping, media keys, shortcuts, opening apps, files or web pages.
 - **Battery** in the menu bar, with a low-battery alert. It uses the level macOS reports, or a profile for devices that need one.
 - **DPI levels** for devices that have a profile.
-- Detects mice, keyboards, external displays, cameras and audio devices from any brand.
+- Detects **any accessory from any brand**: mice, keyboards, monitors (Dell monitors included), cameras and audio devices. Every accessory shows up on the Home screen. Today mice get full button remapping; monitors, cameras and keyboards are listed as detected, and any device can be taught battery and DPI through a profile.
 - Opens at login. No Dock icon.
 - Speaks **English, Portuguese (Brazil) and Spanish**. It follows your Mac's language. To force one while testing: `DESKMATE_LANG=pt` (or `es`, `en`).
 
@@ -76,7 +76,7 @@ If Deskmate helped you, a coffee supports my time and the next tools. It is opti
 [☕ Buy me a coffee](https://buymeacoffee.com/yuririjo)
 
 ## Legal
-Deskmate is an independent, unofficial app. It is not affiliated with or endorsed by any hardware maker. Brands and product names belong to their owners and appear only to identify devices. The Roboto font (Apache License 2.0) is in `Resources/Fonts/`.
+Deskmate is an independent, unofficial app. It is not affiliated with or endorsed by any hardware maker. Brands and product names (such as Dell) belong to their owners and appear only to identify compatible devices. The Roboto font (Apache License 2.0) is in `Resources/Fonts/`.
 
 ## License
 MIT (see `LICENSE`).

@@ -7,7 +7,7 @@ App gratuito e de código aberto para a barra de menu do macOS que dá ajustes d
 - **Remapeia botões** de qualquer mouse: botão do meio, laterais 4 e 5 e inclinação da roda para esquerda/direita. São 32 ações em categorias (navegação, produtividade, sistema, janelas, multimídia, zoom, cliques), entre elas voltar/avançar página, organizar janelas, teclas de mídia, atalhos e abrir apps, arquivos ou páginas web.
 - **Bateria** na barra de menu, com aviso de carga baixa. Usa o nível que o macOS informa, ou um perfil para aparelhos que precisam dele.
 - **Níveis de DPI** para aparelhos que têm perfil.
-- Detecta mouses, teclados, telas externas, câmeras e dispositivos de áudio de qualquer marca.
+- Detecta **qualquer acessório de qualquer marca**: mouses, teclados, monitores (inclusive monitores Dell), câmeras e dispositivos de áudio. Todo acessório aparece na tela inicial. Hoje os mouses têm remapeamento completo de botões; monitores, câmeras e teclados aparecem como detectados, e qualquer aparelho pode ganhar bateria e DPI por meio de um perfil.
 - Abre ao ligar o Mac. Sem ícone no Dock.
 - Fala **inglês, português (Brasil) e espanhol**, de acordo com o idioma do seu Mac.
 
@@ -70,7 +70,7 @@ Se o Deskmate ajudou você, um café ajuda a pagar meu tempo e as próximas ferr
 [☕ Buy me a coffee](https://buymeacoffee.com/yuririjo)
 
 ## Aviso legal
-Deskmate é um app independente e não oficial. Não tem ligação com nenhum fabricante de hardware nem é apoiado por algum. Marcas e nomes de produtos são dos seus donos e aparecem só para identificar aparelhos. A fonte Roboto (Apache License 2.0) está em `Resources/Fonts/`.
+Deskmate é um app independente e não oficial. Não tem ligação com nenhum fabricante de hardware nem é apoiado por algum. Marcas e nomes de produtos (como Dell) são dos seus donos e aparecem só para identificar aparelhos compatíveis. A fonte Roboto (Apache License 2.0) está em `Resources/Fonts/`.
 
 ## Licença
 MIT (veja `LICENSE`).

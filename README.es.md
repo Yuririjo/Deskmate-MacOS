@@ -7,7 +7,7 @@ App gratuita y de código abierto para la barra de menús de macOS que da ajuste
 - **Reasigna botones** de cualquier ratón: botón central, laterales 4 y 5 e inclinación de la rueda a izquierda/derecha. Son 32 acciones en categorías (navegación, productividad, sistema, ventanas, multimedia, zoom, clics), entre ellas atrás/adelante, organizar ventanas, teclas multimedia, atajos y abrir apps, archivos o páginas web.
 - **Batería** en la barra de menús, con aviso de carga baja. Usa el nivel que informa macOS, o un perfil para dispositivos que lo necesitan.
 - **Niveles de DPI** para dispositivos que tienen perfil.
-- Detecta ratones, teclados, pantallas externas, cámaras y dispositivos de audio de cualquier marca.
+- Detecta **cualquier accesorio de cualquier marca**: ratones, teclados, monitores (incluidos los monitores Dell), cámaras y dispositivos de audio. Cada accesorio aparece en la pantalla de inicio. Hoy los ratones tienen reasignación completa de botones; los monitores, cámaras y teclados aparecen como detectados, y cualquier dispositivo puede recibir batería y DPI mediante un perfil.
 - Se abre al iniciar sesión. Sin icono en el Dock.
 - Habla **inglés, portugués (Brasil) y español**, según el idioma de tu Mac.
 
@@ -70,7 +70,7 @@ Si Deskmate te ayudó, un café ayuda a pagar mi tiempo y las próximas herramie
 [☕ Buy me a coffee](https://buymeacoffee.com/yuririjo)
 
 ## Aviso legal
-Deskmate es una app independiente y no oficial. No está afiliada ni respaldada por ningún fabricante de hardware. Las marcas y nombres de productos pertenecen a sus dueños y aparecen solo para identificar dispositivos. La fuente Roboto (Apache License 2.0) está en `Resources/Fonts/`.
+Deskmate es una app independiente y no oficial. No está afiliada ni respaldada por ningún fabricante de hardware. Las marcas y nombres de productos (como Dell) pertenecen a sus dueños y aparecen solo para identificar dispositivos compatibles. La fuente Roboto (Apache License 2.0) está en `Resources/Fonts/`.
 
 ## Licencia
 MIT (ver `LICENSE`).
