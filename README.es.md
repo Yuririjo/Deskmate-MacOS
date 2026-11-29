@@ -11,6 +11,16 @@ App gratuita y de código abierto para la barra de menús de macOS que da ajuste
 - Se abre al iniciar sesión. Sin icono en el Dock.
 - Habla **inglés, portugués (Brasil) y español**, según el idioma de tu Mac.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
+  <img alt="Pantalla de inicio de Deskmate con un ratón, un teclado y un monitor" src="docs/images/home-light.png">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/performance-dark.png">
+  <img alt="Pestaña Rendimiento de Deskmate con niveles de DPI y batería" src="docs/images/performance-light.png">
+</picture>
+
 ## Instalación
 1. Descarga `Deskmate.dmg` desde la página de Releases, ábrelo y arrastra Deskmate a **Applications**.
 2. La app no está notarizada por Apple (eso requiere una cuenta de desarrollador de pago). La primera vez, **haz clic derecho en la app > Abrir > Abrir**.
