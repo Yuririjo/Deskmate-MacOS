@@ -32,6 +32,8 @@ let acoes: [String: Acao] = [
     "colar": Acao(nome: t("Paste"), tecla: 9, flags: .maskCommand),
     "desfazer": Acao(nome: t("Undo"), tecla: 6, flags: .maskCommand),
     "fechar": Acao(nome: t("Close window"), tecla: 13, flags: .maskCommand),
+    "voltar": Acao(nome: t("Back (previous page)"), tecla: 33, flags: .maskCommand),
+    "avancar": Acao(nome: t("Forward (next page)"), tecla: 30, flags: .maskCommand),
     "novaAba": Acao(nome: t("New tab"), tecla: 17, flags: .maskCommand),
     "zoomMais": Acao(nome: t("Zoom in"), tecla: 24, flags: .maskCommand),
     "zoomMenos": Acao(nome: t("Zoom out"), tecla: 27, flags: .maskCommand),
@@ -48,9 +50,17 @@ let acoes: [String: Acao] = [
     "duplo": Acao(nome: t("Double click"), especial: "duplo"),
     "meio": Acao(nome: t("Middle click"), especial: "meio"),
 ]
-let ordem = ["padrao", "nada", "mission", "janelas", "espacoEsq", "espacoDir", "desktop", "telaCheia", "bloquear", "spotlight", "captura",
-             "copiar", "colar", "desfazer", "fechar", "novaAba", "zoomMais", "zoomMenos", "zoomZero", "janelaEsq", "janelaDir", "janelaMax",
-             "playPause", "proxima", "anterior", "volMais", "volMenos", "mudo", "duplo", "meio"]
+// Actions grouped for the menus. The first two (default, disabled) stay at the top, outside any category.
+let acoesFixas = ["padrao", "nada"]
+let categorias: [(nome: String, icone: String, ids: [String])] = [
+    ("Navigation", "arrow.left.arrow.right", ["voltar", "avancar", "novaAba", "fechar"]),
+    ("Productivity", "doc.on.clipboard", ["copiar", "colar", "desfazer"]),
+    ("System", "gearshape", ["spotlight", "captura", "bloquear"]),
+    ("Windows and spaces", "macwindow.on.rectangle", ["mission", "janelas", "espacoEsq", "espacoDir", "desktop", "telaCheia", "janelaEsq", "janelaDir", "janelaMax"]),
+    ("Media", "play.circle", ["playPause", "proxima", "anterior", "volMais", "volMenos", "mudo"]),
+    ("Zoom", "plus.magnifyingglass", ["zoomMais", "zoomMenos", "zoomZero"]),
+    ("Mouse clicks", "computermouse", ["duplo", "meio"]),
+]
 
 // Keys: "2" = middle button, "3" = button 4, "4" = button 5, "L"/"R" = wheel tilt.
 // Value: action id, "abrir:<path>" (file, folder or app) or "url:<address>".
@@ -337,11 +347,22 @@ final class Delegado: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         for (chave, titulo) in botoes {
             let sub = NSMenu()
-            for id in ordem {
+            func item(_ id: String) -> NSMenuItem {
                 let m = NSMenuItem(title: acoes[id]!.nome, action: #selector(escolher(_:)), keyEquivalent: "")
                 m.target = self; m.representedObject = [chave, id]
                 m.state = config[chave] == id ? .on : .off
-                sub.addItem(m)
+                return m
+            }
+            for id in acoesFixas { sub.addItem(item(id)) }
+            sub.addItem(.separator())
+            for c in categorias {
+                let grupo = NSMenu()
+                for id in c.ids { grupo.addItem(item(id)) }
+                let g = NSMenuItem(title: t(c.nome), action: nil, keyEquivalent: "")
+                g.image = NSImage(systemSymbolName: c.icone, accessibilityDescription: nil)
+                g.state = c.ids.contains(config[chave] ?? "") ? .mixed : .off // marks the group that holds the current action
+                g.submenu = grupo
+                sub.addItem(g)
             }
             sub.addItem(.separator())
             for (rotulo, sel) in [(t("Open file, folder or app…"), #selector(escolherArquivo(_:))), (t("Open web page…"), #selector(escolherPagina(_:)))] {

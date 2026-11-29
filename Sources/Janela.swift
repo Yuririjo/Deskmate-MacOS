@@ -338,6 +338,12 @@ struct Ajustes: View {
         }.padding(24)
     }
 
+    private func botaoAcao(_ chave: String, _ id: String, _ atual: String) -> some View {
+        Button { definirAcao(chave, id) } label: {
+            if atual == id { Label(acoes[id]!.nome, systemImage: "checkmark") } else { Text(acoes[id]!.nome) }
+        }
+    }
+
     private func linha(_ chave: String, _ titulo: String) -> some View {
         let atual = e.ajustes[chave] ?? "padrao"
         let aceso = pressionado == chave
@@ -345,10 +351,12 @@ struct Ajustes: View {
             Image(systemName: iconesDosBotoes[chave] ?? "circle").foregroundStyle(Tema.azulTexto).frame(width: 20).accessibilityHidden(true)
             Text(titulo).font(Tema.roboto(14, "Medium")).frame(maxWidth: .infinity, alignment: .leading)
             Menu {
-                ForEach(ordem, id: \.self) { id in
-                    Button { definirAcao(chave, id) } label: {
-                        if atual == id { Label(acoes[id]!.nome, systemImage: "checkmark") } else { Text(acoes[id]!.nome) }
-                    }
+                ForEach(acoesFixas, id: \.self) { id in botaoAcao(chave, id, atual) }
+                Divider()
+                ForEach(categorias, id: \.nome) { c in
+                    Menu {
+                        ForEach(c.ids, id: \.self) { id in botaoAcao(chave, id, atual) }
+                    } label: { Label(t(c.nome), systemImage: c.icone) }
                 }
                 Divider()
                 Button(t("Open file, folder or app…")) { escolherArquivoPara(chave) }

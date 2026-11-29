@@ -32,6 +32,11 @@ private let traducoes: [String: [String]] = [
     "Play / pause": ["Tocar / pausar", "Reproducir / pausar"], "Next track": ["Próxima faixa", "Pista siguiente"],
     "Previous track": ["Faixa anterior", "Pista anterior"], "Mute": ["Mudo", "Silenciar"],
     "Double click": ["Clique duplo", "Doble clic"], "Middle click": ["Clique do meio", "Clic central"],
+    "Back (previous page)": ["Voltar (página anterior)", "Atrás (página anterior)"],
+    "Forward (next page)": ["Avançar (próxima página)", "Adelante (página siguiente)"],
+    "Navigation": ["Navegação", "Navegación"], "Productivity": ["Produtividade", "Productividad"], "System": ["Sistema", "Sistema"],
+    "Windows and spaces": ["Janelas e espaços", "Ventanas y escritorios"], "Media": ["Multimídia", "Multimedia"],
+    "Zoom": ["Zoom", "Zoom"], "Mouse clicks": ["Cliques do mouse", "Clics del ratón"],
     // buttons
     "Middle button": ["Botão do meio", "Botón central"],
     "Button 4 (rear side button)": ["Botão 4 (lateral de trás)", "Botón 4 (lateral trasero)"],

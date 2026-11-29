@@ -4,7 +4,7 @@
 
 App gratuito e de código aberto para a barra de menu do macOS que dá ajustes de verdade ao seu mouse:
 
-- **Remapeia botões** de qualquer mouse: botão do meio, laterais 4 e 5 e inclinação da roda para esquerda/direita. São 30 ações, entre elas organizar janelas, teclas de mídia, atalhos e abrir apps, arquivos ou páginas web.
+- **Remapeia botões** de qualquer mouse: botão do meio, laterais 4 e 5 e inclinação da roda para esquerda/direita. São 32 ações em categorias (navegação, produtividade, sistema, janelas, multimídia, zoom, cliques), entre elas voltar/avançar página, organizar janelas, teclas de mídia, atalhos e abrir apps, arquivos ou páginas web.
 - **Bateria** na barra de menu, com aviso de carga baixa. Usa o nível que o macOS informa, ou um perfil para aparelhos que precisam dele.
 - **Níveis de DPI** para aparelhos que têm perfil.
 - Detecta mouses, teclados, telas externas, câmeras e dispositivos de áudio de qualquer marca.
