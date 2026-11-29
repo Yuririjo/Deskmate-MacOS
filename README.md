@@ -4,7 +4,7 @@
 
 A free, open-source menu bar app for macOS that gives your mouse real settings:
 
-- **Remap buttons** on any mouse: middle button, side buttons 4 and 5, and wheel tilt left/right. 30 actions, including window snapping, media keys, shortcuts, opening apps, files or web pages.
+- **Remap buttons** on any mouse: middle button, side buttons 4 and 5, and wheel tilt left/right. 32 actions in categories (navigation, productivity, system, windows, media, zoom, clicks), including back/forward, window snapping, media keys, shortcuts, opening apps, files or web pages.
 - **Battery** in the menu bar, with a low-battery alert. It uses the level macOS reports, or a profile for devices that need one.
 - **DPI levels** for devices that have a profile.
 - Detects mice, keyboards, external displays, cameras and audio devices from any brand.

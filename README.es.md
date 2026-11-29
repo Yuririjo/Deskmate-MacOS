@@ -4,7 +4,7 @@
 
 App gratuita y de código abierto para la barra de menús de macOS que da ajustes reales a tu ratón:
 
-- **Reasigna botones** de cualquier ratón: botón central, laterales 4 y 5 e inclinación de la rueda a izquierda/derecha. Son 30 acciones, entre ellas organizar ventanas, teclas multimedia, atajos y abrir apps, archivos o páginas web.
+- **Reasigna botones** de cualquier ratón: botón central, laterales 4 y 5 e inclinación de la rueda a izquierda/derecha. Son 32 acciones en categorías (navegación, productividad, sistema, ventanas, multimedia, zoom, clics), entre ellas atrás/adelante, organizar ventanas, teclas multimedia, atajos y abrir apps, archivos o páginas web.
 - **Batería** en la barra de menús, con aviso de carga baja. Usa el nivel que informa macOS, o un perfil para dispositivos que lo necesitan.
 - **Niveles de DPI** para dispositivos que tienen perfil.
 - Detecta ratones, teclados, pantallas externas, cámaras y dispositivos de audio de cualquier marca.
