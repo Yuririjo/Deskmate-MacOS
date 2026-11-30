@@ -55,6 +55,7 @@ private let traducoes: [String: [String]] = [
     "Save": ["Salvar", "Guardar"], "Cancel": ["Cancelar", "Cancelar"],
     // menus
     "Open Deskmate…": ["Abrir o Deskmate…", "Abrir Deskmate…"], "Quit Deskmate": ["Sair do Deskmate", "Salir de Deskmate"],
+    "Buy me a coffee": ["Me pague um café", "Invítame a un café"],
     "Open file, folder or app…": ["Abrir arquivo, pasta ou app…", "Abrir archivo, carpeta o app…"],
     "Open web page…": ["Abrir página web…", "Abrir página web…"],
     "No devices found": ["Nenhum dispositivo encontrado", "No se encontró ningún dispositivo"],
