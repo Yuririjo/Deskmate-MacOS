@@ -391,6 +391,11 @@ final class Delegado: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let ajustes = NSMenuItem(title: t("Open Deskmate…"), action: #selector(abrirAjustes), keyEquivalent: ",")
         ajustes.target = self; ajustes.image = NSImage(systemSymbolName: "macwindow", accessibilityDescription: nil)
         menu.addItem(ajustes)
+        // Quiet by design: visible until the user opens the link once, then only as the Option-key alternate of "Open Deskmate…".
+        let cafe = NSMenuItem(title: "☕ " + t("Buy me a coffee"), action: #selector(abrirCafe), keyEquivalent: config["apoiou"] == "1" ? "," : "")
+        cafe.target = self
+        if config["apoiou"] == "1" { cafe.keyEquivalentModifierMask = .option; cafe.isAlternate = true }
+        menu.addItem(cafe)
         let barra = NSMenuItem(title: t("Show battery in menu bar"), action: #selector(alternarBateriaNaBarra), keyEquivalent: "")
         barra.image = NSImage(systemSymbolName: "battery.100", accessibilityDescription: nil)
         barra.target = self; barra.state = config["mostrarBateria"] != "0" ? .on : .off
@@ -410,6 +415,7 @@ final class Delegado: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func escolherArquivo(_ s: NSMenuItem) { if let c = s.representedObject as? String { escolherArquivoPara(c) } }
     @objc func escolherPagina(_ s: NSMenuItem) { if let c = s.representedObject as? String { escolherPaginaPara(c) } }
     @objc func alternarBateriaNaBarra() { definirMostrarBateria(config["mostrarBateria"] == "0") }
+    @objc func abrirCafe() { config["apoiou"] = "1"; salvar(); mudou(); NSWorkspace.shared.open(URL(string: "https://buymeacoffee.com/yuririjo")!) }
     @objc func abrirAjustes() { Janela.mostrar() }
 }
 
