@@ -18,6 +18,7 @@ cat > $APP/Contents/Info.plist <<P
 <key>CFBundleExecutable</key><string>Deskmate</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
+<key>NSBluetoothAlwaysUsageDescription</key><string>Deskmate shows the name and battery of your Bluetooth devices, such as headsets.</string>
 </dict></plist>
 P
 codesign --force --sign "${ID:-Deskmate Local}" $APP # ID = name of the signing certificate in your keychain (or - for an ad-hoc signature)

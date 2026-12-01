@@ -89,8 +89,12 @@ func acaoMapeada(_ chave: String) -> String? {
 }
 // Functions a Logitech keyboard can give to a key (HID++ control ids), named by what they do. Easy-Switch keys are left out on purpose:
 // they would move the keyboard away from this Mac. A control not listed here shows as "Function 0x....".
-let funcoesDoAparelho: [Int: String] = [0x6E: "Show desktop", 0xD4: "Search", 0xCE: "Back", 0x103: "Dictation", 0x108: "Emoji", 0x10A: "Screen capture",
-                                       0xE5: "Play / pause", 0xE7: "Mute", 0xE8: "Volume down", 0xE9: "Volume up", 0x117: "Delete"]
+let funcoesDoAparelho: [Int: String] = [
+    0x0A: "Calculator", 0x0E: "Mail", 0x3E: "Search", 0x53: "Back button", 0x56: "Forward button", 0x6E: "Show desktop", 0xAE: "Show desktop",
+    0xBF: "Screen capture", 0xC7: "Brightness down", 0xC8: "Brightness up", 0xCE: "Back", 0xD4: "Search", 0xE0: "Mission Control",
+    0xE2: "Keyboard backlight down", 0xE3: "Keyboard backlight up", 0xE4: "Previous track", 0xE5: "Play / pause", 0xE6: "Next track",
+    0xE7: "Mute", 0xE8: "Volume down", 0xE9: "Volume up", 0xED: "DPI change", 0xFD: "DPI change", 0x103: "Dictation", 0x108: "Emoji",
+    0x10A: "Screen capture", 0x117: "Delete", 0x118: "Home", 0x11C: "Mute microphone", 0x141: "Play / pause", 0x1A9: "Cut", 0x1AA: "Copy", 0x1AB: "Paste"]
 let trocaDeHost: Set<Int> = [0xD1, 0xD2, 0xD3]
 func nomeDaFuncao(_ cid: Int) -> String { funcoesDoAparelho[cid].map { t($0) } ?? tf("Function %@", String(format: "0x%04X", cid)) }
 // Pressed control ids of a HID++ "diverted buttons" notification (feature index `idx`, event 0), or nil for any other report.
@@ -275,19 +279,37 @@ final class HIDPP {
     }
     // Index of a feature in this device (IRoot.GetFeature), or nil when the device does not have it.
     func indice(_ feature: Int) -> UInt8? { pedir(0, 0, [UInt8(feature >> 8), UInt8(feature & 0xFF)]).flatMap { $0[4] == 0 ? nil : $0[4] } }
+    // Every feature id the device declares (IFeatureSet 0x0001: fn0 = count, fn1 = id at an index). nil when it cannot be read.
+    func recursos() -> [Int]? {
+        guard let i = indice(0x0001), let n = pedir(i, 0).map({ Int($0[4]) }), n <= 64 else { return nil } // more than 64: not cached as complete
+        var ids: [Int] = []
+        for k in 1...max(1, n) where n > 0 {
+            guard let v = pedir(i, 1, [UInt8(k)]) else { return nil }
+            ids.append(Int(v[4]) << 8 | Int(v[5]))
+        }
+        return ids
+    }
 }
 
 // Controls rarely change, so they are read once per device and kept (only touched from `filaHID` or `--list`).
 var controlesLidos: [String: [Controle]] = [:]
-// Battery (feature 0x1004), top-row switch (0x40A3: the value is the second byte of the reply, 1 = media keys first) and the function keys
-// the device declares (0x1B04, flags1: bit1 function key, bit4 reprogrammable, bit5 divertable). Reads only.
-func lerHIDPP(_ vid: Int, _ pid: Int) -> (bateria: Int?, midiaPrimeiro: Bool?, controles: [Controle])? {
+var recursosLidos: [String: [Int]] = [:]
+// What the device says it has (feature list), then only what it has: battery (0x1004 or 0x1000), top-row switch (0x40A3: the value is the
+// second byte of the reply, 1 = media keys first) and the keys it declares (0x1B04, flags1: bit1 function key, bit4 reprogrammable,
+// bit5 divertable). Reads only.
+func lerHIDPP(_ vid: Int, _ pid: Int) -> (bateria: Int?, midiaPrimeiro: Bool?, controles: [Controle], recursos: [Int])? {
     guard let c = HIDPP(vid, pid) else { return nil }
-    let bat = c.indice(0x1004).flatMap { c.pedir($0, 1) }.map { Int($0[4]) }.flatMap { (0...100).contains($0) ? $0 : nil }
-    let fn = c.indice(0x40A3).flatMap { c.pedir($0, 0) }.map { $0[5] == 1 }
     let chave = "\(vid):\(pid)"
+    var rec = recursosLidos[chave] ?? []
+    if rec.isEmpty, let r = c.recursos() { rec = r; recursosLidos[chave] = r }
+    let tem = { (f: Int) in rec.isEmpty || rec.contains(f) } // feature list unreadable: try anyway
+    var bat: Int? = nil
+    if tem(0x1004), let r = c.indice(0x1004).flatMap({ c.pedir($0, 1) }) { bat = Int(r[4]) }
+    else if tem(0x1000), let r = c.indice(0x1000).flatMap({ c.pedir($0, 0) }) { bat = Int(r[4]) }
+    bat = bat.flatMap { (0...100).contains($0) ? $0 : nil }
+    let fn = tem(0x40A3) ? c.indice(0x40A3).flatMap { c.pedir($0, 0) }.map { $0[5] == 1 } : nil
     var ctrls = controlesLidos[chave] ?? []
-    if ctrls.isEmpty, let r = c.indice(0x1B04), let n = c.pedir(r, 0).map({ Int($0[4]) }) {
+    if ctrls.isEmpty, tem(0x1B04), let r = c.indice(0x1B04), let n = c.pedir(r, 0).map({ Int($0[4]) }) {
         var completo = true
         for i in 0..<min(n, 32) {
             guard let v = c.pedir(r, 1, [UInt8(i)]), v.count >= 13 else { completo = false; continue }
@@ -295,7 +317,7 @@ func lerHIDPP(_ vid: Int, _ pid: Int) -> (bateria: Int?, midiaPrimeiro: Bool?, c
         }
         if completo { controlesLidos[chave] = ctrls } // a read with a failed step is not kept: the next refresh tries again
     }
-    return (bat, fn, ctrls.sorted { $0.posicao < $1.posicao })
+    return (bat, fn, ctrls.sorted { $0.posicao < $1.posicao }, rec)
 }
 // Writes the top-row switch. The keyboard keeps it, so it works on any Mac the keyboard connects to.
 func definirTeclasDoTopo(_ d: Dispositivo, midiaPrimeiro valor: Bool) {
@@ -413,7 +435,7 @@ func aplicar(_ s: Snapshot) { dispositivosAchados = s.dispositivos; leituras = s
 func atualizarLeitura() { filaHID.async { let s = lerTudo(); DispatchQueue.main.async { aplicar(s) } } }
 
 func nomeDaAcao(_ id: String) -> String {
-    if id.hasPrefix("abrir:") { return t("Open: ") + (id.dropFirst(6) as Substring).split(separator: "/").last.map(String.init)! }
+    if id.hasPrefix("abrir:") { return t("Open: ") + ((id.dropFirst(6) as Substring).split(separator: "/").last.map(String.init) ?? "/") }
     if id.hasPrefix("url:") { return t("Page: ") + id.dropFirst(4) }
     if id.hasPrefix("fn:"), let cid = Int(id.dropFirst(3)) { return nomeDaFuncao(cid) }
     return acoes[id]?.nome ?? id
@@ -488,6 +510,28 @@ func copiarTrechoDePerfil(_ d: Dispositivo) {
     NSPasteboard.general.clearContents(); NSPasteboard.general.setString(trecho, forType: .string)
 }
 
+func abrirCafeDoApoio() { config["apoiou"] = "1"; salvar(); mudou(); NSWorkspace.shared.open(URL(string: "https://buymeacoffee.com/yuririjo")!) }
+
+// Menu bar icon: the icon of the kind of device when every device is of one kind. With different kinds there is ONE drawn icon for "a whole
+// setup" (monitor, keyboard and mouse), never a row of icons.
+func iconeDaBarra(_ tipos: [TipoDispositivo]) -> NSImage? {
+    let distintos = ordemDeTipos.filter { tipos.contains($0) }
+    func simbolo(_ nome: String) -> NSImage? {
+        NSImage(systemSymbolName: nome, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 15, weight: .regular))
+    }
+    if distintos.isEmpty { return simbolo("cable.connector") }
+    if distintos.count == 1 { return simbolo(distintos[0].icone) }
+    let img = NSImage(size: NSSize(width: 22, height: 18), flipped: false) { _ in
+        NSColor.black.setStroke(); NSColor.black.setFill()
+        let tela = NSBezierPath(roundedRect: NSRect(x: 3, y: 8, width: 16, height: 9), xRadius: 1.5, yRadius: 1.5); tela.lineWidth = 1.4; tela.stroke()
+        let teclado = NSBezierPath(roundedRect: NSRect(x: 1, y: 1.5, width: 13, height: 4.5), xRadius: 1, yRadius: 1); teclado.lineWidth = 1.3; teclado.stroke()
+        NSBezierPath(roundedRect: NSRect(x: 16, y: 1.5, width: 5, height: 4.5), xRadius: 2.2, yRadius: 2.2).fill()
+        return true
+    }
+    img.isTemplate = true
+    return img
+}
+
 var menuDaBarra: NSMenu?
 func fecharMenuDaBarra() { menuDaBarra?.cancelTracking() }
 
@@ -543,14 +587,17 @@ final class Delegado: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if menuAberto { reconstruirDepois = true } else { montarMenu() } // do not swap the menu while it is open
     }
 
-    // Menu bar icon: shows the battery beside it and warns when permission is missing or no device with battery/DPI shows up.
+    // Menu bar icon: the kind of device (or a pair when the kinds differ). The battery number shows only when there is a single device;
+    // with several, each battery is in the menu and on the Home.
     func atualizarBarra() {
         guard let b = item.button else { return }
         let e = Estado.compartilhado
-        b.image = NSImage(systemSymbolName: e.permissao ? "computermouse" : "exclamationmark.triangle", accessibilityDescription: nil)
-        b.appearsDisabled = e.permissao && !e.conectado
+        let perifericos = e.dispositivos.filter { $0.tipo.periferico }
+        b.image = e.permissao ? iconeDaBarra(perifericos.map { $0.tipo }) : NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
+        b.appearsDisabled = e.permissao && perifericos.isEmpty
         var rotulo = e.permissao ? "Deskmate" : t("Deskmate: Accessibility permission missing")
-        if config["mostrarBateria"] != "0", let bat = e.bateria {
+        if e.permissao, !perifericos.isEmpty { rotulo += ": " + perifericos.map { $0.tipo.nome }.joined(separator: ", ") }
+        if config["mostrarBateria"] != "0", perifericos.count == 1, let bat = e.lidos[perifericos[0].id]?.bateria {
             b.attributedTitle = NSAttributedString(string: " \(bat)%", attributes: [
                 .foregroundColor: bat <= 20 ? NSColor.systemOrange : NSColor.labelColor, .font: NSFont.menuBarFont(ofSize: 0)])
             b.imagePosition = .imageLeading
@@ -569,11 +616,65 @@ final class Delegado: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return i
     }
 
+    // One entry per detected device, each with a submenu of what that device can do. Mouse options only exist when a mouse is there.
     func montarMenu() {
         let menu = NSMenu()
-        menu.addItem(itemComView(CabecalhoMenu(), 290, 66))
-        if !(dispositivoPrincipal?.perfil?.niveis.isEmpty ?? true) { menu.addItem(itemComView(SeletorDPIMenu(), 290, 62)) }
+        let ds = dispositivosAchados, e = Estado.compartilhado
+        if ds.isEmpty { let m = NSMenuItem(title: t("No devices found"), action: nil, keyEquivalent: ""); m.isEnabled = false; menu.addItem(m) }
+        var mouseJaTratado = false
+        for d in ds {
+            menu.addItem(itemDoAparelho(d, bat: e.lidos[d.id]?.bateria, comBotoes: d.tipo == .mouse && !mouseJaTratado))
+            if d.tipo == .mouse { mouseJaTratado = true }
+        }
         menu.addItem(.separator())
+        let ajustes = NSMenuItem(title: t("Open Deskmate…"), action: #selector(abrirAjustes), keyEquivalent: ",")
+        ajustes.target = self; ajustes.image = NSImage(systemSymbolName: "macwindow", accessibilityDescription: nil)
+        menu.addItem(ajustes)
+        let barra = NSMenuItem(title: t("Show battery in menu bar"), action: #selector(alternarBateriaNaBarra), keyEquivalent: "")
+        barra.image = NSImage(systemSymbolName: "battery.100", accessibilityDescription: nil)
+        barra.target = self; barra.state = config["mostrarBateria"] != "0" ? .on : .off
+        menu.addItem(barra)
+        // Always there, never loud: small and gray.
+        let cafe = NSMenuItem(title: t("Buy me a coffee"), action: #selector(abrirCafe(_:)), keyEquivalent: "")
+        cafe.attributedTitle = NSAttributedString(string: t("Buy me a coffee"), attributes: [.font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor])
+        cafe.target = self
+        menu.addItem(cafe)
+        menu.addItem(withTitle: t("Quit Deskmate"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.delegate = self
+        item.menu = menu; menuDaBarra = menu
+    }
+
+    func itemDoAparelho(_ d: Dispositivo, bat: Int?, comBotoes: Bool) -> NSMenuItem {
+        let sub = [d.tipo.nome, d.conexao].filter { !$0.isEmpty }.joined(separator: " · ") + (bat.map { " · \($0)%" } ?? "")
+        let titulo = NSMutableAttributedString(string: d.nome, attributes: [.font: NSFont.menuFont(ofSize: 0)])
+        titulo.append(NSAttributedString(string: "\n" + sub, attributes: [.font: NSFont.menuFont(ofSize: 11), .foregroundColor: (bat ?? 100) <= 20 ? NSColor.systemOrange : NSColor.secondaryLabelColor]))
+        let pai = NSMenuItem(title: d.nome, action: nil, keyEquivalent: ""); pai.attributedTitle = titulo
+        pai.image = NSImage(systemSymbolName: d.tipo.icone, accessibilityDescription: d.tipo.nome)
+        guard d.gerenciavel, d.tipo != .teclado else { // nothing to customize: a plain item, no tree; it opens the device page
+            pai.action = #selector(abrirAparelho(_:)); pai.target = self; pai.representedObject = d.id
+            return pai
+        }
+        let m = NSMenu()
+        if comBotoes {
+            if !(dispositivoPrincipal?.perfil?.niveis.isEmpty ?? true) { m.addItem(itemComView(SeletorDPIMenu(), 290, 62)); m.addItem(.separator()) }
+            for i in itensDeBotoes() { m.addItem(i) }
+            m.addItem(.separator())
+        }
+        if d.tipo == .teclado, Estado.compartilhado.midia[d.id] != nil {
+            let t1 = NSMenuItem(title: t("Media keys first (F1 to F12 need Fn)"), action: #selector(alternarTeclasDoTopo(_:)), keyEquivalent: "")
+            t1.target = self; t1.representedObject = d.id; t1.state = Estado.compartilhado.midia[d.id] == true ? .on : .off
+            m.addItem(t1)
+        }
+        let abrir = NSMenuItem(title: d.tipo == .teclado ? t("Keys") + "…" : t("Info") + "…", action: #selector(abrirAparelho(_:)), keyEquivalent: "")
+        abrir.target = self; abrir.representedObject = d.id
+        m.addItem(abrir)
+        pai.submenu = m
+        return pai
+    }
+
+    // The mouse button list (what each extra button does), as submenus.
+    func itensDeBotoes() -> [NSMenuItem] {
+        var lista: [NSMenuItem] = []
         for (chave, titulo) in botoes {
             let sub = NSMenu()
             func item(_ id: String) -> NSMenuItem {
@@ -603,35 +704,9 @@ final class Delegado: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let pai = NSMenuItem(title: "\(titulo): \(nomeDaAcao(config[chave]!))", action: nil, keyEquivalent: "")
             pai.image = NSImage(systemSymbolName: iconesDosBotoes[chave] ?? "computermouse", accessibilityDescription: nil)
             pai.submenu = sub
-            menu.addItem(pai)
+            lista.append(pai)
         }
-        menu.addItem(.separator())
-        // detected devices
-        let ds = NSMenu()
-        for d in dispositivosAchados {
-            let m = NSMenuItem(title: "\(d.nome) — \(d.tipo.nome)", action: nil, keyEquivalent: "")
-            m.image = NSImage(systemSymbolName: d.tipo.icone, accessibilityDescription: nil); m.isEnabled = false
-            ds.addItem(m)
-        }
-        if dispositivosAchados.isEmpty { let m = NSMenuItem(title: t("No devices found"), action: nil, keyEquivalent: ""); m.isEnabled = false; ds.addItem(m) }
-        let dsItem = NSMenuItem(title: tf("Devices (%d)", dispositivosAchados.count), action: nil, keyEquivalent: ""); dsItem.submenu = ds
-        dsItem.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: nil)
-        menu.addItem(dsItem)
-        let ajustes = NSMenuItem(title: t("Open Deskmate…"), action: #selector(abrirAjustes), keyEquivalent: ",")
-        ajustes.target = self; ajustes.image = NSImage(systemSymbolName: "macwindow", accessibilityDescription: nil)
-        menu.addItem(ajustes)
-        // Quiet by design: visible until the user opens the link once, then only as the Option-key alternate of "Open Deskmate…".
-        let cafe = NSMenuItem(title: "☕ " + t("Buy me a coffee"), action: #selector(abrirCafe), keyEquivalent: config["apoiou"] == "1" ? "," : "")
-        cafe.target = self
-        if config["apoiou"] == "1" { cafe.keyEquivalentModifierMask = .option; cafe.isAlternate = true }
-        menu.addItem(cafe)
-        let barra = NSMenuItem(title: t("Show battery in menu bar"), action: #selector(alternarBateriaNaBarra), keyEquivalent: "")
-        barra.image = NSImage(systemSymbolName: "battery.100", accessibilityDescription: nil)
-        barra.target = self; barra.state = config["mostrarBateria"] != "0" ? .on : .off
-        menu.addItem(barra)
-        menu.addItem(withTitle: "Sair", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        menu.delegate = self
-        item.menu = menu; menuDaBarra = menu
+        return lista
     }
 
     func menuWillOpen(_ menu: NSMenu) { menuAberto = true; atualizarLeitura() }
@@ -644,7 +719,15 @@ final class Delegado: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func escolherArquivo(_ s: NSMenuItem) { if let c = s.representedObject as? String { escolherArquivoPara(c) } }
     @objc func escolherPagina(_ s: NSMenuItem) { if let c = s.representedObject as? String { escolherPaginaPara(c) } }
     @objc func alternarBateriaNaBarra() { definirMostrarBateria(config["mostrarBateria"] == "0") }
-    @objc func abrirCafe() { config["apoiou"] = "1"; salvar(); mudou(); NSWorkspace.shared.open(URL(string: "https://buymeacoffee.com/yuririjo")!) }
+    @objc func abrirCafe(_ s: NSMenuItem) { abrirCafeDoApoio() }
+    @objc func abrirAparelho(_ s: NSMenuItem) {
+        guard let id = s.representedObject as? String, let d = dispositivosAchados.first(where: { $0.id == id }) else { return }
+        Janela.mostrar(.dispositivo(id), aba: d.tipo == .teclado ? .teclas : .info)
+    }
+    @objc func alternarTeclasDoTopo(_ s: NSMenuItem) {
+        guard let id = s.representedObject as? String, let d = dispositivosAchados.first(where: { $0.id == id }) else { return }
+        definirTeclasDoTopo(d, midiaPrimeiro: Estado.compartilhado.midia[id] != true)
+    }
     @objc func abrirAjustes() { Janela.mostrar() }
 }
 
@@ -656,7 +739,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--render"), i + 1 < CommandLine
 }
 if CommandLine.arguments.contains("--list") { // read-only: only reads the system registry
     Perfis.carregar()
-    for d in detectarDispositivos() { print("\(d.codigo)  \(d.tipo.rawValue)  \(d.nome)  [\(d.conexao)]  buttons=\(d.gerenciavel) profile=\(d.controlavel) battery=\(d.bateriaSistema.map(String.init) ?? "-") maker=\(d.nomeFabricante ?? "-") driver=\(d.driver.map { "\($0.bundle) (\($0.origem))" } ?? "-")" + (d.hidpp ? " hidpp=\(lerHIDPP(d.vid, d.pid).map { "battery=\($0.bateria.map(String.init) ?? "-") mediaFirst=\($0.midiaPrimeiro.map { String($0) } ?? "-") keys=[\($0.controles.map { "F\($0.posicao)\($0.reprogramavel ? "" : "(fixed)")" }.joined(separator: " "))]" } ?? "no access")" : "")) }
+    for d in detectarDispositivos() { print((d.tipo == .teclado ? "layout=\(formaDoTeclado(d).rawValue)/\(padraoDoTeclado(d).rawValue)  " : "") + "\(d.codigo)  \(d.tipo.rawValue)  \(d.nome)  [\(d.conexao)]  buttons=\(d.gerenciavel) profile=\(d.controlavel) battery=\(d.bateriaSistema.map(String.init) ?? "-") maker=\(d.nomeFabricante ?? "-") driver=\(d.driver.map { "\($0.bundle) (\($0.origem))" } ?? "-")" + (d.hidpp ? " hidpp=\(lerHIDPP(d.vid, d.pid).map { "features=[\($0.recursos.map { String(format: "%04X", $0) }.joined(separator: " "))] battery=\($0.bateria.map(String.init) ?? "-") mediaFirst=\($0.midiaPrimeiro.map { String($0) } ?? "-") keys=[\($0.controles.map { "F\($0.posicao)\($0.reprogramavel ? "" : "(fixed)")" }.joined(separator: " "))]" } ?? "no access")" : "")) }
     exit(0)
 }
 registrarFontes()

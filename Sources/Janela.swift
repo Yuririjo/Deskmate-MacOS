@@ -42,6 +42,9 @@ final class Estado: ObservableObject {
     @Published var dispositivos: [Dispositivo] = []
     @Published var lidos: [String: Leitura] = [:] // copy of the global `leituras` for the UI
     @Published var midia: [String: Bool] = [:]    // copy of `midiaPrimeiro`
+    // The keyboard's size and standard come from the keyboard itself (Layout.swift); the user cannot change them.
+    func layout(_ d: Dispositivo) -> (FormaTeclado, PadraoTeclado) { (formaDoTeclado(d), padraoDoTeclado(d)) }
+
     @Published var login = false
     @Published var permissao = true
     private var obs: NSObjectProtocol?
@@ -133,11 +136,13 @@ struct Ajustes: View {
                     Text(e.dispositivos.isEmpty ? t("No devices found") : tf("%d devices found", e.dispositivos.count))
                         .font(Tema.roboto(12)).foregroundStyle(Tema.textoFraco)
                 } else if let d = dispositivo {
-                    Text(verbatim: [d.tipo.nome, d.codigo.isEmpty ? d.conexao : d.codigo].joined(separator: " · ")).font(Tema.roboto(12)).foregroundStyle(Tema.textoFraco)
+                    Text(verbatim: [d.tipo.nome, d.conexao].filter { !$0.isEmpty }.joined(separator: " · ")).font(Tema.roboto(12)).foregroundStyle(Tema.textoFraco)
                 }
             }
             Spacer()
             if let d = dispositivo, let b = e.lidos[d.id]?.bateria { seloBateria(b) }
+            Button { abrirCafeDoApoio() } label: { Label(t("Buy me a coffee"), systemImage: "cup.and.saucer").labelStyle(.titleAndIcon) }
+                .buttonStyle(.plain).font(Tema.roboto(12)).foregroundStyle(Tema.textoFraco).padding(.trailing, 6) // subtle, on every page
             if pagina == .home {
                 Button { withAnimation(.easeInOut(duration: 0.2)) { pagina = .geral } } label: {
                     Image(systemName: "gearshape.fill").font(.system(size: 15)).foregroundStyle(Tema.textoFraco)
@@ -206,7 +211,7 @@ struct Ajustes: View {
     // MARK: Home
 
     private var home: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             if e.dispositivos.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "cable.connector.slash").font(.system(size: 40)).foregroundStyle(Tema.textoFraco)
@@ -215,21 +220,25 @@ struct Ajustes: View {
                         .font(Tema.roboto(13)).foregroundStyle(Tema.textoFraco).multilineTextAlignment(.center)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                if e.dispositivos.count > 3 { ScrollView { grade } } else { grade }
+                let baixas = e.dispositivos.filter { (e.lidos[$0.id]?.bateria ?? 100) <= 20 }
+                if !baixas.isEmpty {
+                    HStack(spacing: 8) { ForEach(baixas, id: \.id) { d in chip("\(d.nome) \(e.lidos[d.id]?.bateria ?? 0)%", Tema.alerta, "battery.25") }; Spacer() }
+                }
+                if e.dispositivos.count > 3 { ScrollView(showsIndicators: false) { grade } } else { grade }
             }
-            HStack(spacing: 10) {
-                Text(t("Mice, keyboards, displays and other devices macOS can see show up here. Mice get button remapping. Battery and DPI need a profile."))
-                    .font(Tema.roboto(12)).foregroundStyle(Tema.textoFraco)
+            Spacer(minLength: 0)
+            HStack(spacing: 14) {
                 Spacer()
-                botaoContorno(t("Reload profiles"), "arrow.clockwise") { recarregarPerfis() }
-                botaoContorno(t("Open profiles.json"), "doc.text") { abrirPastaDePerfis() }
+                Button(t("Reload profiles")) { recarregarPerfis() }.buttonStyle(.plain).font(Tema.roboto(11)).foregroundStyle(Tema.textoFraco.opacity(0.8))
+                Button(t("Open profiles.json")) { abrirPastaDePerfis() }.buttonStyle(.plain).font(Tema.roboto(11)).foregroundStyle(Tema.textoFraco.opacity(0.8))
             }
             if let erro = Perfis.erro { Text(erro).font(Tema.roboto(12)).foregroundStyle(Tema.alerta) }
-        }.padding(24)
+        }.padding(.horizontal, 24).padding(.vertical, 14)
     }
 
+    // Cards in rows of three, sorted by kind (the list is already in that order).
     private var grade: some View {
-        Grid(horizontalSpacing: 16, verticalSpacing: 16) {
+        Grid(horizontalSpacing: 14, verticalSpacing: 12) {
             ForEach(Array(stride(from: 0, to: e.dispositivos.count, by: 3)), id: \.self) { i in
                 GridRow {
                     ForEach(0..<3, id: \.self) { j in
@@ -249,19 +258,19 @@ struct Ajustes: View {
                     Image(systemName: d.tipo.icone).font(.system(size: 24)).foregroundStyle(d.gerenciavel ? Tema.azulTexto : Tema.textoFraco)
                 }
                 Text(d.nome).font(Tema.roboto(14, "Medium")).multilineTextAlignment(.center).lineLimit(2, reservesSpace: true)
-                Text("\(d.tipo.nome) · \(d.conexao)").font(Tema.roboto(12)).foregroundStyle(Tema.textoFraco).lineLimit(1)
+                Text(verbatim: [d.tipo.nome, d.conexao].filter { !$0.isEmpty }.joined(separator: " · ")).font(Tema.roboto(12)).foregroundStyle(Tema.textoFraco).lineLimit(1)
                 HStack(spacing: 6) {
-                    chip(d.controlavel ? t("Full control") : d.tipo == .teclado ? t("Keys") : d.gerenciavel ? t("Buttons") : t("Detected"), d.gerenciavel ? Tema.azulTexto : Tema.textoFraco)
+                    if bat == nil { Color.clear.frame(width: 1, height: 22) } // keeps cards the same height
                     if let b = bat { chip("\(b)%", b <= 20 ? Tema.alerta : Tema.textoFraco, "battery.\(b > 75 ? 100 : b > 50 ? 75 : b > 25 ? 50 : 25)") }
                 }
             }
-            .padding(14).frame(maxWidth: .infinity)
+            .padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity)
             .background(RoundedRectangle(cornerRadius: 14).fill(Tema.cartao))
             .overlay(RoundedRectangle(cornerRadius: 14).stroke(d.gerenciavel ? Tema.azul.opacity(0.55) : Tema.linha, lineWidth: d.gerenciavel ? 1.5 : 1))
             .contentShape(RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(d.nome), \(d.tipo.nome), \(d.controlavel ? t("full control") : d.gerenciavel ? t("buttons") : t("detected"))")
+        .accessibilityLabel([d.nome, d.tipo.nome, d.conexao, bat.map { tf("Battery %d percent", $0) } ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 
     private func chip(_ texto: String, _ cor: Color, _ icone: String? = nil) -> some View {
@@ -295,35 +304,30 @@ struct Ajustes: View {
         VStack(alignment: .leading, spacing: 16) {
             blocoInfo(d)
             VStack(alignment: .leading, spacing: 6) {
-                Label(t("Recognized, but not controlled yet"), systemImage: "info.circle.fill").font(Tema.roboto(14, "Medium")).foregroundStyle(Tema.azulTexto)
-                Text(t("The app knows this device exists, but it does not know its protocol yet. Displays and cameras usually use their own protocols, which need separate study. To teach a device whose registers you already know, add a profile to profiles.json (no rebuild needed)."))
+                Label(t("Customization is not available for this device"), systemImage: "slider.horizontal.3").font(Tema.roboto(14, "Medium")).foregroundStyle(Tema.textoFraco)
+                Text(t("Its buttons, keys and settings cannot be changed here. Type, connection and battery are shown when the device reports them."))
                     .font(Tema.roboto(13)).foregroundStyle(Tema.textoFraco)
-            }
-            HStack(spacing: 10) {
-                botaoAzul(t("Copy profile snippet")) { copiarTrechoDePerfil(d) }
-                botaoContorno(t("Open profiles.json"), "doc.text") { abrirPastaDePerfis() }
-                botaoContorno(t("Reload profiles"), "arrow.clockwise") { recarregarPerfis() }
             }
             Spacer(minLength: 0)
         }.padding(24)
     }
 
-    // Facts about any device, plus its driver and the way to look for one. Nothing is downloaded: the buttons only open the browser.
+    // Facts about any device, plus its driver and the way to look for one. Nothing is downloaded and nothing is searched.
     private func blocoInfo(_ d: Dispositivo) -> some View {
         let origem = d.driver?.origem ?? .nenhum
         // Displays and cameras with no listed driver are handled by macOS itself.
-        let tratadoPeloSistema = origem == .nenhum && (d.tipo == .monitor || d.tipo == .camera || d.tipo == .audio)
+        let tratadoPeloSistema = origem == .nenhum && (d.tipo == .monitor || d.tipo == .camera || [.audio, .headset, .caixa].contains(d.tipo))
         let selo = origem == .sistema || tratadoPeloSistema ? t("Built into macOS") : origem == .terceiros ? t("Third-party") : t("None found")
         let explicacao = origem == .terceiros ? t("A driver that is not from Apple is handling this device.")
             : origem == .sistema || tratadoPeloSistema ? t("macOS already has a driver for this device. Nothing to install.")
-            : t("No driver is bound to this device. If something does not work, look for the maker's software.")
+            : t("No driver is bound to this device.")
         return VStack(alignment: .leading, spacing: 16) {
             VStack(spacing: 0) {
                 infoLinha(t("Type"), d.tipo.nome)
                 if let f = d.nomeFabricante { Divider().overlay(Tema.linha); infoLinha(t("Maker"), f) }
                 if !d.codigo.isEmpty { Divider().overlay(Tema.linha); infoLinha(t("Code (vendor:product)"), d.codigo) }
                 Divider().overlay(Tema.linha)
-                infoLinha(t("Connection"), d.conexao)
+                if !d.conexao.isEmpty { infoLinha(t("Connection"), d.conexao) }
                 if !d.detalhe.isEmpty && d.detalhe != d.conexao { Divider().overlay(Tema.linha); infoLinha(t("Detail"), d.detalhe) }
                 Divider().overlay(Tema.linha)
                 infoLinha(t("Driver"), selo)
@@ -332,10 +336,6 @@ struct Ajustes: View {
             .background(RoundedRectangle(cornerRadius: 12).fill(Tema.cartao))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Tema.linha))
             Text(explicacao).font(Tema.roboto(13)).foregroundStyle(Tema.textoFraco)
-            HStack(spacing: 10) {
-                if let m = d.marca, let u = URL(string: m.url) { botaoContorno(tf("%@ support page", m.nome), "lifepreserver") { NSWorkspace.shared.open(u) } }
-                if let u = d.urlBuscaDriver { botaoContorno(t("Search the web for a driver"), "magnifyingglass") { NSWorkspace.shared.open(u) } }
-            }
         }
     }
 
@@ -374,10 +374,11 @@ struct Ajustes: View {
     // MARK: Keys tab
 
     private func abaTeclas(_ d: Dispositivo) -> some View {
-        let linhas = linhasDeTeclas(d), todas = Array(linhas.joined())
+        let (forma, padrao) = e.layout(d), linhas = linhasDeTeclas(d, forma, padrao), todas = Array(linhas.joined())
         let atual = todas.contains { $0.id == selTecla && !$0.fixa } ? selTecla : (todas.first { !$0.fixa }?.id ?? "")
         let mapeadas = Set(e.ajustes.filter { ($0.key.hasPrefix("k:") || $0.key.hasPrefix("m:") || $0.key.hasPrefix("c:")) && $0.value != "padrao" }.keys)
         return VStack(alignment: .leading, spacing: 12) {
+            Text(verbatim: "\(forma.nome) · \(padrao.nome)").font(Tema.roboto(12)).foregroundStyle(Tema.textoFraco).frame(maxWidth: .infinity, alignment: .trailing)
             DesenhoDoTeclado(linhas: linhas, selecionada: Binding(get: { atual }, set: { selTecla = $0 }), pressionada: pressionado, mapeadas: mapeadas)
                 .padding(.vertical, 10).frame(maxWidth: .infinity)
                 .background(RoundedRectangle(cornerRadius: 12).fill(Tema.cartao))
@@ -401,7 +402,8 @@ struct Ajustes: View {
 
     // Functions this keyboard itself offers for a key: its other controls, never itself nor Easy-Switch.
     private func funcoesPara(_ d: Dispositivo, _ chave: String) -> [(id: String, nome: String)] {
-        d.controles.filter { "c:\($0.cid)" != chave && !trocaDeHost.contains($0.cid) }.map { (id: "fn:\($0.cid)", nome: nomeDaFuncao($0.cid)) }
+        var vistos = Set<String>() // two ids with the same name would show as two equal rows
+        return d.controles.filter { "c:\($0.cid)" != chave && !trocaDeHost.contains($0.cid) }.map { (id: "fn:\($0.cid)", nome: nomeDaFuncao($0.cid)) }.filter { vistos.insert($0.nome).inserted }
     }
 
     // `funcoes` (keyboard with HID++): the menu lists only those. `soMidia` (other keyboards): the menu lists only the media actions.
@@ -595,6 +597,7 @@ struct Tecla: Identifiable {
     var largura = 1.25      // in key units
     var icone: String? = nil
     var fixa = false        // the keyboard does not let this key change
+    var vazio = false       // empty space between key groups
 }
 // Top-row media keys. Many keyboards send these as system events instead of F1 to F12, so they get their own strip.
 let teclasDeMidia: [Tecla] = [
@@ -605,11 +608,12 @@ let teclasDeMidia: [Tecla] = [
 ]
 // What the device lets you change. A keyboard that declares its function keys (HID++) decides which ones are editable;
 // any other keyboard gets F1 to F12 plus the media keys.
-func linhasDeTeclas(_ d: Dispositivo) -> [[Tecla]] {
-    if !d.controles.isEmpty {
-        return [d.controles.map { Tecla(id: "c:\($0.cid)", rotulo: "F\($0.posicao)", fixa: !$0.reprogramavel) }]
-    }
-    return [codigosDeFuncao.enumerated().map { Tecla(id: "k:\($1)", rotulo: "F\($0 + 1)") }, teclasDeMidia]
+func linhasDeTeclas(_ d: Dispositivo, _ forma: FormaTeclado, _ padrao: PadraoTeclado) -> [[Tecla]] {
+    let editaveis: [Int: Tecla] = d.controles.isEmpty
+        ? Dictionary(uniqueKeysWithValues: codigosDeFuncao.enumerated().map { ($0 + 1, Tecla(id: "k:\($1)", rotulo: "F\($0 + 1)")) })
+        : Dictionary(d.controles.map { ($0.posicao, Tecla(id: "c:\($0.cid)", rotulo: "F\($0.posicao)", fixa: !$0.reprogramavel)) }, uniquingKeysWith: { a, _ in a })
+    let desenho = linhasDoLayout(forma, padrao) { editaveis[$0] }
+    return d.controles.isEmpty ? [teclasDeMidia] + desenho : desenho
 }
 func tituloDaTecla(_ chave: String, _ linhas: [[Tecla]]) -> String {
     guard let k = linhas.joined().first(where: { $0.id == chave }) else { return chave }
@@ -621,10 +625,11 @@ struct DesenhoDoTeclado: View {
     @Binding var selecionada: String
     var pressionada: String?
     var mapeadas: Set<String>
-    private let unidade: CGFloat = 45, vao: CGFloat = 3, altura: CGFloat = 36
+    private let vao: CGFloat = 3
+    private var unidade: CGFloat { min(36, 680 / CGFloat(linhas.map { $0.reduce(0) { $0 + $1.largura } }.max() ?? 15)) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: vao + 3) {
+        VStack(alignment: .leading, spacing: vao + 1) {
             ForEach(Array(linhas.enumerated()), id: \.offset) { _, linha in
                 HStack(spacing: 0) { ForEach(linha) { tecla($0) } }
             }
@@ -632,20 +637,20 @@ struct DesenhoDoTeclado: View {
         .fixedSize().frame(maxWidth: .infinity)
     }
 
-    private func tecla(_ k: Tecla) -> some View {
+    @ViewBuilder private func tecla(_ k: Tecla) -> some View {
         let ativa = selecionada == k.id, acesa = pressionada == k.id
-        return Button { selecionada = k.id } label: {
+        if k.vazio { Color.clear.frame(width: CGFloat(k.largura) * unidade, height: 1) } else { Button { selecionada = k.id } label: {
             Group { if let i = k.icone { Image(systemName: i) } else { Text(verbatim: k.rotulo) } }
-                .font(Tema.roboto(12, "Medium")).lineLimit(1)
-                .frame(width: CGFloat(k.largura) * unidade - vao, height: altura)
+                .font(Tema.roboto(max(8, unidade * 0.27), "Medium")).lineLimit(1).minimumScaleFactor(0.6)
+                .frame(width: CGFloat(k.largura) * unidade - vao, height: unidade * 0.8)
                 .foregroundStyle(k.fixa ? Tema.textoFraco.opacity(0.55) : ativa ? Color.white : Tema.texto)
                 .background(RoundedRectangle(cornerRadius: 6).fill(acesa ? Tema.azul.opacity(0.55) : ativa ? Tema.azul : Tema.fundo))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Tema.linha))
                 .overlay(alignment: .topTrailing) { if mapeadas.contains(k.id) { Circle().fill(ativa ? Color.white : Tema.azul).frame(width: 6, height: 6).padding(3) } }
         }
         .buttonStyle(.plain).disabled(k.fixa).padding(.trailing, vao)
-        .accessibilityLabel(k.icone == nil ? tf("Key: %@", k.rotulo) : k.rotulo)
-        .accessibilityAddTraits(ativa ? .isSelected : [])
+        .accessibilityLabel(k.icone == nil ? tf("Key: %@", k.rotulo) : k.rotulo).accessibilityHidden(k.id.hasPrefix("x:")) // drawn-only keys add noise for VoiceOver
+        .accessibilityAddTraits(ativa ? .isSelected : []) }
     }
 }
 
@@ -698,35 +703,6 @@ struct DesenhoDoMouse: View {
 
 // MARK: menu bar items (hosted in NSMenuItem.view)
 
-struct CabecalhoMenu: View {
-    @ObservedObject private var e = Estado.compartilhado
-
-    var body: some View {
-        let d = dispositivoPrincipal
-        HStack(spacing: 12) {
-            Image(systemName: d?.tipo.icone ?? "computermouse").font(.system(size: 22)).foregroundStyle(Tema.azulTexto)
-                .frame(width: 40, height: 40).background(Circle().fill(Tema.azul.opacity(0.14)))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(d?.nome ?? t("No device with battery or DPI")).font(Tema.roboto(13, "Medium")).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 5) {
-                    Circle().fill(!e.permissao ? Tema.alerta : e.conectado ? Color.green : Tema.textoFraco).frame(width: 7, height: 7)
-                    Text(!e.permissao ? t("Accessibility permission missing") : e.conectado ? t("Connected") : t("Not found"))
-                        .font(Tema.roboto(11)).foregroundStyle(Tema.textoFraco)
-                }
-            }
-            Spacer(minLength: 8)
-            if let b = e.bateria {
-                HStack(spacing: 4) {
-                    Image(systemName: "battery.\(b > 75 ? 100 : b > 50 ? 75 : b > 25 ? 50 : 25)")
-                    Text(verbatim: "\(b)%").font(Tema.roboto(13, "Medium"))
-                }.foregroundStyle(b <= 20 ? Tema.alerta : Tema.texto)
-            }
-        }
-        .padding(.horizontal, 14).frame(minWidth: 290, maxWidth: .infinity, minHeight: 66, maxHeight: 66)
-        .accessibilityElement(children: .combine)
-    }
-}
-
 struct SeletorDPIMenu: View {
     @ObservedObject private var e = Estado.compartilhado
 
@@ -754,14 +730,15 @@ struct SeletorDPIMenu: View {
 
 enum Janela {
     static var janela: NSWindow?
-    static func mostrar() {
-        if janela == nil {
+    static func mostrar(_ pagina: Pagina = .home, aba: Aba = .botoes) {
+        let nova = janela == nil
+        if nova {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 520), styleMask: [.titled, .closable, .miniaturizable],
                              backing: .buffered, defer: false)
             w.title = "Deskmate"; w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: Ajustes())
             w.center(); janela = w
         }
+        if nova || pagina != .home { janela?.contentView = NSHostingView(rootView: Ajustes(pagina: pagina, aba: aba)) } // a page was asked for: open on it
         NSApp.activate(ignoringOtherApps: true)
         janela?.makeKeyAndOrderFront(nil)
     }
@@ -779,14 +756,24 @@ enum Janela {
                                   dpi: ["1": 1000, "2": 1600, "3": 2400, "4": 4000])]
     dispositivosAchados = [ex("Wireless Mouse", .mouse, 0x1234, 0x0001, "Bluetooth")]
     if demo {
-        dispositivosAchados += [ex("Wireless Keyboard", .teclado, 0x1234, 0x0002, "USB"), ex("External Display", .monitor, 0x1234, 0x0003, t("Video"))]
+        dispositivosAchados += [ex("Wireless Keyboard", .teclado, 0x1234, 0x0002, "USB"), ex("External Display", .monitor, 0x1234, 0x0003, t("Video")),
+                                 ex("Wireless Headset", .headset, 0x1234, 0x0004, "Bluetooth"), ex("Desk Speaker", .caixa, 0x1234, 0x0005, "Bluetooth")]
     }
-    leituras = ["\(0x1234):\(0x0001)": (bateria: 82, nivel: 2)]
+    leituras = ["\(0x1234):\(0x0001)": (bateria: 82, nivel: 2), "\(0x1234):\(0x0004)": (bateria: 15, nivel: nil)]
     Estado.compartilhado.recarregar()
     let mouse = "\(0x1234):\(0x0001)", teclado = "\(0x1234):\(0x0002)", monitor = "\(0x1234):\(0x0003)"
     let paginas: [(String, Pagina, Aba)] = [("home", .home, .botoes), ("botoes", .dispositivo(mouse), .botoes),
                                             ("desempenho", .dispositivo(mouse), .desempenho), ("teclas", .dispositivo(teclado), .teclas), ("detectado", .dispositivo(monitor), .botoes),
                                             ("geral", .geral, .botoes)]
+    // menu bar icons: one kind, several kinds (drawn black on white here; the menu bar tints it)
+    for (nome, tipos) in [("um", [TipoDispositivo.mouse]), ("varios", [.mouse, .teclado, .headset])] {
+        guard let img = iconeDaBarra(tipos) else { continue }
+        let v = Image(nsImage: img).renderingMode(.template).foregroundStyle(Color.black).padding(6).background(Color.white)
+        let r = ImageRenderer(content: v); r.scale = 4
+        if let tiff = r.nsImage?.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            try? png.write(to: URL(fileURLWithPath: "\(pasta)/barra-\(nome).png"))
+        }
+    }
     for (nomePag, pag, aba) in paginas {
         for (nome, esquema) in [("claro", ColorScheme.light), ("escuro", ColorScheme.dark)] {
             let r = ImageRenderer(content: Ajustes(pagina: pag, aba: aba).environment(\.colorScheme, esquema))

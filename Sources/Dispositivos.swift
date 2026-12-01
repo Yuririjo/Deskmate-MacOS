@@ -1,3 +1,4 @@
+import IOBluetooth
 import Cocoa
 import IOKit
 import IOKit.hid
@@ -7,24 +8,30 @@ import CoreAudio
 // Detection only READS the system registry (IOKit and the display list): it never opens or writes to a device.
 
 enum TipoDispositivo: String {
-    case mouse = "Mouse", teclado = "Keyboard", camera = "Camera", monitor = "Monitor", audio = "Audio", outro = "Other"
+    case mouse = "Mouse", teclado = "Keyboard", headset = "Headset", caixa = "Speaker", audio = "Audio", camera = "Camera", monitor = "Monitor", outro = "Other"
     var nome: String { t(rawValue) } // display name in the current language
     var icone: String {
         switch self {
         case .mouse: return "computermouse"
         case .teclado: return "keyboard"
+        case .headset: return "headphones"
+        case .caixa: return "hifispeaker"
+        case .audio: return "speaker.wave.2"
         case .camera: return "web.camera"
         case .monitor: return "display"
-        case .audio: return "headphones"
         case .outro: return "cable.connector"
         }
     }
+    // What counts for the menu bar icon and for the "single device" rule; displays and cameras only show up in the lists.
+    var periferico: Bool { [.mouse, .teclado, .headset, .caixa, .audio].contains(self) }
     static func doNome(_ nome: String) -> TipoDispositivo {
         let s = nome.lowercased()
         if s.contains("mouse") { return .mouse }
         if s.contains("keyboard") { return .teclado }
         if s.contains("webcam") || s.contains("camera") { return .camera }
-        if s.contains("audio") || s.contains("headset") || s.contains("speaker") || s.contains("soundbar") { return .audio }
+        if ["speaker", "soundbar", "boombox", "loudspeaker"].contains(where: s.contains) { return .caixa }
+        if ["headset", "headphone", "earbud", "earphone", "airpods", "buds"].contains(where: s.contains) { return .headset }
+        if s.contains("audio") { return .audio }
         if s.contains("monitor") || s.contains("display") { return .monitor }
         return .outro
     }
@@ -74,7 +81,7 @@ struct InfoDriver: Equatable { var bundle: String; var classe: String; var orige
 // "com.apple.*" drivers ship with macOS; anything else was installed by someone.
 func classificarDriver(bundle: String) -> OrigemDriver { bundle.isEmpty ? .nenhum : bundle.hasPrefix("com.apple.") ? .sistema : .terceiros }
 
-// shortcut: a small hand-made table (USB vendor id -> maker and support page). Links may go stale; extend it as needed.
+// shortcut: a small hand-made table (USB vendor id -> maker). Links may go stale; extend it as needed.
 // Display vendor numbers are EDID ids, so only a few match (the ones that happen to equal the USB id).
 let suporteFabricante: [Int: (nome: String, url: String)] = [
     0x046D: ("Logitech", "https://support.logi.com"), 0x1532: ("Razer", "https://support.razer.com"),
@@ -105,6 +112,7 @@ struct Dispositivo: Identifiable, Equatable {
     var fabricante: String?  // maker name reported by the device, when it does
     var driver: InfoDriver?  // driver macOS bound to the device, when the registry says so
     var hidpp = false        // exposes the Logitech HID++ channel (vendor page 0xFF43)
+    var recursos: [Int] = [] // HID++ feature ids the device declares
     var controles: [Controle] = [] // function keys declared by the device, when it says so
     var controlavel: Bool { perfil?.controlavel ?? false }  // has a profile with registers: battery and/or DPI
     var gerenciavel: Bool { controlavel || tipo == .mouse || tipo == .teclado } // mice get button remapping and keyboards get key remapping
@@ -209,12 +217,22 @@ private func audioBluetooth() -> [String] {
     return nomes
 }
 
+// One order for the lists and for the menu bar icon.
+let ordemDeTipos: [TipoDispositivo] = [.mouse, .teclado, .headset, .caixa, .audio, .camera, .monitor, .outro]
+// "Bluetooth" or "USB" only: the user does not care which radio flavor it is. Anything else (HID, I2C...) says nothing useful and is left out.
+func conexaoSimples(_ c: String) -> String {
+    let partes = c.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.map { $0.contains("Bluetooth") ? "Bluetooth" : $0 }
+    var r: [String] = []
+    for p in partes where (p == "Bluetooth" || p == "USB" || p == t("Video")) && !r.contains(p) { r.append(p) }
+    return r.joined(separator: ", ")
+}
+
 // Scans HID, USB and displays, any brand. Safe: only reads the system registry.
 func detectarDispositivos() -> [Dispositivo] {
     var achados: [String: Dispositivo] = [:]
     func juntar(_ d: Dispositivo) {
         guard var e = achados[d.id] else { achados[d.id] = d; return }
-        if !e.conexao.contains(d.conexao) { e.conexao += ", " + d.conexao }
+        if !d.conexao.isEmpty, !e.conexao.contains(d.conexao) { e.conexao += e.conexao.isEmpty ? d.conexao : ", " + d.conexao }
         if e.tipo == .outro { e.tipo = d.tipo }
         if e.bateriaSistema == nil { e.bateriaSistema = d.bateriaSistema }
         if e.fabricante == nil { e.fabricante = d.fabricante }
@@ -226,7 +244,7 @@ func detectarDispositivos() -> [Dispositivo] {
         let perfil = Perfis.perfil(vid: vid, pid: pid)
         return Dispositivo(id: "\(vid):\(pid)", nome: nome.isEmpty ? (perfil?.nome ?? t("Device")) : nome,
                            tipo: perfil?.tipo.flatMap { TipoDispositivo(rawValue: $0.capitalized) } ?? tipo,
-                           vid: vid, pid: pid, conexao: conexao, detalhe: detalhe, perfil: perfil, bateriaSistema: bateria, fabricante: fabricante, driver: driver)
+                           vid: vid, pid: pid, conexao: conexaoSimples(conexao), detalhe: detalhe, perfil: perfil, bateriaSistema: bateria, fabricante: fabricante, driver: driver)
     }
 
     percorrer("IOHIDDevice") { d, entrada in
@@ -258,11 +276,13 @@ func detectarDispositivos() -> [Dispositivo] {
                                               conexao: t("Video"), detalhe: "\(largura) × \(altura)", perfil: Perfis.perfil(vid: vid, pid: modelo), bateriaSistema: nil)
     }
     for nome in audioBluetooth() {
-        achados["audio:\(nome)"] = Dispositivo(id: "audio:\(nome)", nome: nome, tipo: .audio, vid: 0, pid: 0, conexao: "Bluetooth", detalhe: "Audio", perfil: nil, bateriaSistema: nil)
+        let i = infoBluetooth(nome), m = (i.tipo ?? "").lowercased()
+        let tipoAudio: TipoDispositivo = m.contains("speaker") ? .caixa : m.contains("head") ? .headset : { let g = TipoDispositivo.doNome(nome); return g == .outro ? .audio : g }()
+        achados["audio:\(nome)"] = Dispositivo(id: "audio:\(nome)", nome: nome, tipo: tipoAudio, vid: 0, pid: 0, conexao: "Bluetooth",
+                                               detalhe: i.firmware.map { "\(t("Audio")) · \($0)" } ?? t("Audio"), perfil: nil, bateriaSistema: i.bateria)
     }
-    let ordemTipo: [TipoDispositivo] = [.mouse, .teclado, .monitor, .camera, .audio, .outro]
     return achados.values.sorted { a, b in
-        (ordemTipo.firstIndex(of: a.tipo) ?? 9, a.nome) < (ordemTipo.firstIndex(of: b.tipo) ?? 9, b.nome)
+        (ordemDeTipos.firstIndex(of: a.tipo) ?? 9, a.nome, a.id) < (ordemDeTipos.firstIndex(of: b.tipo) ?? 9, b.nome, b.id)
     }
 }
 
@@ -277,7 +297,7 @@ func lerTudo() -> Snapshot {
     for i in ds.indices {
         let d = ds[i]
         var r: Leitura = (d.bateriaSistema, nil)
-        if d.hidpp, let h = lerHIDPP(d.vid, d.pid) { r.bateria = h.bateria ?? r.bateria; ds[i].controles = h.controles; if let m = h.midiaPrimeiro { midia[d.id] = m } }
+        if d.hidpp, let h = lerHIDPP(d.vid, d.pid) { r.bateria = h.bateria ?? r.bateria; ds[i].controles = h.controles; ds[i].recursos = h.recursos; if let m = h.midiaPrimeiro { midia[d.id] = m } }
         if d.controlavel, let p = d.perfil {
             if let reg = p.bateriaN { r.bateria = lerRegistro(p.vidN, p.pidN, reg).map { Int($0[2]) } ?? r.bateria }
             if let reg = p.dpiLeituraN { r.nivel = lerRegistro(p.vidN, p.pidN, reg).map { Int($0[2]) } }
@@ -296,3 +316,31 @@ var dispositivoPrincipal: Dispositivo? {
 }
 // Reading of the main device (used by the menu bar and the battery alert).
 var leitura: Leitura { dispositivoPrincipal.flatMap { leituras[$0.id] } ?? (nil, nil) }
+
+// What macOS itself knows about a connected Bluetooth device (battery and firmware, when the device reports them). Slow (about 1 s): kept 60 s.
+private var cacheBluetooth: (quando: Date, itens: [String: [String: Any]])?
+func infoBluetooth(_ nome: String) -> (bateria: Int?, firmware: String?, tipo: String?) {
+    if cacheBluetooth.map({ Date().timeIntervalSince($0.quando) > 60 }) ?? true {
+        var itens: [String: [String: Any]] = [:]
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/system_profiler"); p.arguments = ["-json", "SPBluetoothDataType"]
+        let saida = Pipe(); p.standardOutput = saida; p.standardError = FileHandle.nullDevice
+        if (try? p.run()) != nil {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 5) { if p.isRunning { p.terminate() } } // never hold the HID queue for long
+            let dados = saida.fileHandleForReading.readDataToEndOfFile()
+            if let j = (try? JSONSerialization.jsonObject(with: dados)) as? [String: Any], let raiz = (j["SPBluetoothDataType"] as? [[String: Any]])?.first,
+               let ligados = raiz["device_connected"] as? [[String: [String: Any]]] { for e in ligados { for (n, v) in e { itens[n] = v } } }
+        }
+        cacheBluetooth = (Date(), itens)
+    }
+    let v = cacheBluetooth?.itens[nome]
+    let niveis = ["device_batteryLevelMain", "device_batteryLevelLeft", "device_batteryLevelRight"].compactMap { (v?[$0] as? String).flatMap { Int($0.dropLast()) } }
+    return (bateriaBluetooth(nome) ?? niveis.min(), v?["device_firmwareVersion"] as? String, v?["device_minorType"] as? String)
+}
+// The battery the Mac itself shows for a connected Bluetooth device (headsets, earbuds, ...). IOBluetooth keeps it in properties that are not in
+// the public headers, so each one is checked first; 0 means "not reported". shortcut: relies on those names, check them after a macOS update.
+func bateriaBluetooth(_ nome: String) -> Int? {
+    guard let d = (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice])?.first(where: { $0.isConnected() && $0.name == nome }) else { return nil }
+    func nivel(_ k: String) -> Int? { d.responds(to: Selector(k)) ? (d.value(forKey: k) as? Int).flatMap { (1...100).contains($0) ? $0 : nil } : nil }
+    let lados = ["batteryPercentLeft", "batteryPercentRight"].compactMap(nivel)
+    return nivel("batteryPercentSingle") ?? nivel("batteryPercentCombined") ?? lados.min()
+}
