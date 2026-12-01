@@ -76,7 +76,7 @@ func classificarDriver(bundle: String) -> OrigemDriver { bundle.isEmpty ? .nenhu
 // shortcut: a small hand-made table (USB vendor id -> maker and support page). Links may go stale; extend it as needed.
 // Display vendor numbers are EDID ids, so only a few match (the ones that happen to equal the USB id).
 let suporteFabricante: [Int: (nome: String, url: String)] = [
-    0x046D: ("Logitech", "https://support.logi.com"), 0x1532: ("Razer", "https://www.razer.com/support"),
+    0x046D: ("Logitech", "https://support.logi.com"), 0x1532: ("Razer", "https://support.razer.com"),
     0x413C: ("Dell", "https://www.dell.com/support"), 0x10AC: ("Dell", "https://www.dell.com/support"),
     0x03F0: ("HP", "https://support.hp.com"), 0x045E: ("Microsoft", "https://support.microsoft.com"),
     0x05AC: ("Apple", "https://support.apple.com"), 0x1B1C: ("Corsair", "https://help.corsair.com"),
@@ -104,12 +104,13 @@ struct Dispositivo: Identifiable, Equatable {
     var gerenciavel: Bool { controlavel || tipo == .mouse } // mice always get button remapping
     var codigo: String { String(format: "%04X:%04X", vid, pid) }
     var marca: (nome: String, url: String)? { suporteFabricante[vid] }
-    var nomeFabricante: String? { fabricante ?? marca?.nome }
+    var nomeFabricante: String? { let f = fabricante?.trimmingCharacters(in: .whitespaces); return (f?.isEmpty == false ? f : nil) ?? marca?.nome }
     // Web search for the driver or vendor software. Uses only maker and model, never a serial number.
     var urlBuscaDriver: URL? {
         let partes = [nomeFabricante, nome.lowercased().hasPrefix((nomeFabricante ?? "\u{0}").lowercased()) ? nil : nome, "macOS driver"].compactMap { $0 }
         var c = URLComponents(string: "https://duckduckgo.com/")
         c?.queryItems = [URLQueryItem(name: "q", value: partes.joined(separator: " "))]
+        if let q = c?.percentEncodedQuery { c?.percentEncodedQuery = q.replacingOccurrences(of: "+", with: "%2B") } // "+" in a model name must not turn into a space
         return c?.url
     }
 }
