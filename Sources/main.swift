@@ -427,7 +427,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--render"), i + 1 < CommandLine
 }
 if CommandLine.arguments.contains("--list") { // read-only: only reads the system registry
     Perfis.carregar()
-    for d in detectarDispositivos() { print("\(d.codigo)  \(d.tipo.rawValue)  \(d.nome)  [\(d.conexao)]  buttons=\(d.gerenciavel) profile=\(d.controlavel) battery=\(d.bateriaSistema.map(String.init) ?? "-")") }
+    for d in detectarDispositivos() { print("\(d.codigo)  \(d.tipo.rawValue)  \(d.nome)  [\(d.conexao)]  buttons=\(d.gerenciavel) profile=\(d.controlavel) battery=\(d.bateriaSistema.map(String.init) ?? "-") maker=\(d.nomeFabricante ?? "-") driver=\(d.driver.map { "\($0.bundle) (\($0.origem))" } ?? "-")") }
     exit(0)
 }
 registrarFontes()

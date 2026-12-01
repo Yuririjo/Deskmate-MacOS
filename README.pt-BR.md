@@ -8,6 +8,7 @@ App gratuito e de código aberto para a barra de menu do macOS que dá ajustes d
 - **Bateria** na barra de menu, com aviso de carga baixa. Usa o nível que o macOS informa, ou um perfil para aparelhos que precisam dele.
 - **Níveis de DPI** para aparelhos que têm perfil.
 - Detecta **qualquer acessório de qualquer marca**: mouses, teclados, monitores (inclusive monitores Dell), câmeras e dispositivos de áudio. Todo acessório aparece na tela inicial. Hoje os mouses têm remapeamento completo de botões; monitores, câmeras e teclados aparecem como detectados, e qualquer aparelho pode ganhar bateria e DPI por meio de um perfil.
+- Mostra o **driver** de cada aparelho: fabricante, se o macOS já tem um ou se é de terceiros. Um botão abre uma busca na web (e a página de suporte do fabricante, nas marcas conhecidas). O Deskmate nunca baixa nem instala drivers.
 - Abre ao ligar o Mac. Sem ícone no Dock.
 - Fala **inglês, português (Brasil) e espanhol**, de acordo com o idioma do seu Mac.
 
@@ -62,6 +63,7 @@ Só preencha registros se souber o que fazem: escrever no registro errado muda a
 A detecção só lê o registro do sistema (HID, USB e telas). `Deskmate --list` mostra o que foi detectado.
 
 ## Limites
+- Drivers só são informados, não instalados: o macOS não tem forma pública de achar o driver certo, então o Deskmate mostra o que está ligado e leva a uma busca na web, que só abre quando você clica.
 - Telas, câmeras e teclados são reconhecidos, mas não controlados: seus protocolos (DDC/CI, UVC e outros) não estão implementados.
 - O remapeamento é global, não por aparelho.
 - Com vários aparelhos com perfil, a barra de menu mostra o primeiro.

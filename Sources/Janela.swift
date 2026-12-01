@@ -62,7 +62,7 @@ final class Estado: ObservableObject {
 }
 
 enum Pagina: Equatable { case home, dispositivo(String), geral }
-enum Aba: String, CaseIterable { case botoes = "Buttons", desempenho = "Performance" }
+enum Aba: String, CaseIterable { case botoes = "Buttons", desempenho = "Performance", info = "Info" }
 
 struct Ajustes: View {
     @ObservedObject private var e = Estado.compartilhado
@@ -160,7 +160,7 @@ struct Ajustes: View {
     }
 
     private func abas(_ d: Dispositivo) -> some View {
-        let lista = Aba.allCases.filter { $0 == .botoes ? d.tipo == .mouse : !(d.perfil?.niveis.isEmpty ?? true) || e.lidos[d.id]?.bateria != nil }
+        let lista = Aba.allCases.filter { $0 == .botoes ? d.tipo == .mouse : $0 == .info ? true : !(d.perfil?.niveis.isEmpty ?? true) || e.lidos[d.id]?.bateria != nil }
         return HStack(spacing: 28) {
             ForEach(lista, id: \.self) { a in
                 Button { withAnimation(.easeInOut(duration: 0.15)) { aba = a } } label: {
@@ -275,6 +275,7 @@ struct Ajustes: View {
 
     @ViewBuilder private func paginaDispositivo(_ d: Dispositivo) -> some View {
         if !d.gerenciavel { paginaDetectado(d) }
+        else if aba == .info { ScrollView { blocoInfo(d).padding(24) } }
         else if aba == .botoes && d.tipo == .mouse { abaBotoes }
         else { abaDesempenho(d) }
     }
@@ -282,16 +283,7 @@ struct Ajustes: View {
     // Device recognized but with no control profile: shows what is known and how to teach the app.
     private func paginaDetectado(_ d: Dispositivo) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            VStack(spacing: 0) {
-                infoLinha(t("Type"), d.tipo.nome)
-                Divider().overlay(Tema.linha)
-                infoLinha(t("Code (vendor:product)"), d.codigo)
-                Divider().overlay(Tema.linha)
-                infoLinha(t("Connection"), d.conexao)
-                if !d.detalhe.isEmpty && d.detalhe != d.conexao { Divider().overlay(Tema.linha); infoLinha(t("Detail"), d.detalhe) }
-            }
-            .background(RoundedRectangle(cornerRadius: 12).fill(Tema.cartao))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Tema.linha))
+            blocoInfo(d)
             VStack(alignment: .leading, spacing: 6) {
                 Label(t("Recognized, but not controlled yet"), systemImage: "info.circle.fill").font(Tema.roboto(14, "Medium")).foregroundStyle(Tema.azulTexto)
                 Text(t("The app knows this device exists, but it does not know its protocol yet. Displays and cameras usually use their own protocols, which need separate study. To teach a device whose registers you already know, add a profile to profiles.json (no rebuild needed)."))
@@ -304,6 +296,38 @@ struct Ajustes: View {
             }
             Spacer(minLength: 0)
         }.padding(24)
+    }
+
+    // Facts about any device, plus its driver and the way to look for one. Nothing is downloaded: the buttons only open the browser.
+    private func blocoInfo(_ d: Dispositivo) -> some View {
+        let origem = d.driver?.origem ?? .nenhum
+        // Displays and cameras with no listed driver are handled by macOS itself.
+        let tratadoPeloSistema = origem == .nenhum && (d.tipo == .monitor || d.tipo == .camera)
+        let selo = origem == .sistema || tratadoPeloSistema ? t("Built into macOS") : origem == .terceiros ? t("Third-party") : t("None found")
+        let explicacao = origem == .terceiros ? t("A driver that is not from Apple is handling this device.")
+            : origem == .sistema || tratadoPeloSistema ? t("macOS already has a driver for this device. Nothing to install.")
+            : t("No driver is bound to this device. If something does not work, look for the maker's software.")
+        return VStack(alignment: .leading, spacing: 16) {
+            VStack(spacing: 0) {
+                infoLinha(t("Type"), d.tipo.nome)
+                if let f = d.nomeFabricante { Divider().overlay(Tema.linha); infoLinha(t("Maker"), f) }
+                Divider().overlay(Tema.linha)
+                infoLinha(t("Code (vendor:product)"), d.codigo)
+                Divider().overlay(Tema.linha)
+                infoLinha(t("Connection"), d.conexao)
+                if !d.detalhe.isEmpty && d.detalhe != d.conexao { Divider().overlay(Tema.linha); infoLinha(t("Detail"), d.detalhe) }
+                Divider().overlay(Tema.linha)
+                infoLinha(t("Driver"), selo)
+                if let dr = d.driver { Divider().overlay(Tema.linha); infoLinha(t("Driver name"), dr.classe.isEmpty ? dr.bundle : dr.classe) }
+            }
+            .background(RoundedRectangle(cornerRadius: 12).fill(Tema.cartao))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Tema.linha))
+            Text(explicacao).font(Tema.roboto(13)).foregroundStyle(Tema.textoFraco)
+            HStack(spacing: 10) {
+                if let m = d.marca, let u = URL(string: m.url) { botaoContorno(tf("%@ support page", m.nome), "lifepreserver") { NSWorkspace.shared.open(u) } }
+                if let u = d.urlBuscaDriver { botaoContorno(t("Search the web for a driver"), "magnifyingglass") { NSWorkspace.shared.open(u) } }
+            }
+        }
     }
 
     private func infoLinha(_ rotulo: String, _ valor: String) -> some View {

@@ -67,6 +67,27 @@ struct ArquivoPerfis: Codable {
     var perfis: [Perfil]
 }
 
+enum OrigemDriver { case sistema, terceiros, nenhum }
+struct InfoDriver: Equatable { var bundle: String; var classe: String; var origem: OrigemDriver }
+
+// "com.apple.*" drivers ship with macOS; anything else was installed by someone.
+func classificarDriver(bundle: String) -> OrigemDriver { bundle.isEmpty ? .nenhum : bundle.hasPrefix("com.apple.") ? .sistema : .terceiros }
+
+// shortcut: a small hand-made table (USB vendor id -> maker and support page). Links may go stale; extend it as needed.
+// Display vendor numbers are EDID ids, so only a few match (the ones that happen to equal the USB id).
+let suporteFabricante: [Int: (nome: String, url: String)] = [
+    0x046D: ("Logitech", "https://support.logi.com"), 0x1532: ("Razer", "https://www.razer.com/support"),
+    0x413C: ("Dell", "https://www.dell.com/support"), 0x10AC: ("Dell", "https://www.dell.com/support"),
+    0x03F0: ("HP", "https://support.hp.com"), 0x045E: ("Microsoft", "https://support.microsoft.com"),
+    0x05AC: ("Apple", "https://support.apple.com"), 0x1B1C: ("Corsair", "https://help.corsair.com"),
+    0x1038: ("SteelSeries", "https://support.steelseries.com"), 0x17EF: ("Lenovo", "https://support.lenovo.com"),
+    0x0B05: ("ASUS", "https://www.asus.com/support"), 0x0951: ("HyperX", "https://www.hyperxgaming.com/support"),
+    0x04E8: ("Samsung", "https://www.samsung.com/support"), 0x043E: ("LG", "https://www.lg.com/support"),
+    0x0543: ("ViewSonic", "https://www.viewsonic.com/support"), 0x0502: ("Acer", "https://www.acer.com/support"),
+    0x0B0E: ("Jabra", "https://www.jabra.com/support"), 0x054C: ("Sony", "https://www.sony.com/support"),
+    0x0FD9: ("Elgato", "https://help.elgato.com"), 0x056A: ("Wacom", "https://www.wacom.com/support"),
+]
+
 struct Dispositivo: Identifiable, Equatable {
     let id: String
     var nome: String
@@ -77,9 +98,20 @@ struct Dispositivo: Identifiable, Equatable {
     var detalhe: String
     var perfil: Perfil?
     var bateriaSistema: Int? // battery reported by macOS itself, when the device exposes it
+    var fabricante: String?  // maker name reported by the device, when it does
+    var driver: InfoDriver?  // driver macOS bound to the device, when the registry says so
     var controlavel: Bool { perfil?.controlavel ?? false }  // has a profile with registers: battery and/or DPI
     var gerenciavel: Bool { controlavel || tipo == .mouse } // mice always get button remapping
     var codigo: String { String(format: "%04X:%04X", vid, pid) }
+    var marca: (nome: String, url: String)? { suporteFabricante[vid] }
+    var nomeFabricante: String? { fabricante ?? marca?.nome }
+    // Web search for the driver or vendor software. Uses only maker and model, never a serial number.
+    var urlBuscaDriver: URL? {
+        let partes = [nomeFabricante, nome.lowercased().hasPrefix((nomeFabricante ?? "\u{0}").lowercased()) ? nil : nome, "macOS driver"].compactMap { $0 }
+        var c = URLComponents(string: "https://duckduckgo.com/")
+        c?.queryItems = [URLQueryItem(name: "q", value: partes.joined(separator: " "))]
+        return c?.url
+    }
 }
 
 enum Perfis {
@@ -116,17 +148,36 @@ enum Perfis {
     static func perfil(vid: Int, pid: Int) -> Perfil? { atual.perfis.first { $0.vidN == vid && $0.pidN == pid } }
 }
 
-private func percorrer(_ classe: String, _ f: ([String: Any]) -> Void) {
+private func percorrer(_ classe: String, _ f: ([String: Any], io_registry_entry_t) -> Void) {
     var it: io_iterator_t = 0
     guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching(classe), &it) == KERN_SUCCESS else { return }
     defer { IOObjectRelease(it) }
     var s = IOIteratorNext(it)
     while s != 0 {
         var p: Unmanaged<CFMutableDictionary>?
-        if IORegistryEntryCreateCFProperties(s, &p, kCFAllocatorDefault, 0) == KERN_SUCCESS, let d = p?.takeRetainedValue() as? [String: Any] { f(d) }
+        if IORegistryEntryCreateCFProperties(s, &p, kCFAllocatorDefault, 0) == KERN_SUCCESS, let d = p?.takeRetainedValue() as? [String: Any] { f(d, s) }
         IOObjectRelease(s)
         s = IOIteratorNext(it)
     }
+}
+
+// Driver bound to a device: looks at the device and everything under it for "IOMatchedPersonality" (bundle and class of the matched driver).
+// A third-party driver wins over a system one when both show up.
+private func driverDoServico(_ entry: io_registry_entry_t) -> InfoDriver? {
+    var achados: [InfoDriver] = []
+    func ler(_ e: io_registry_entry_t) {
+        guard let p = IORegistryEntryCreateCFProperty(e, "IOMatchedPersonality" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any],
+              let bundle = p["CFBundleIdentifier"] as? String else { return }
+        achados.append(InfoDriver(bundle: bundle, classe: p["IOUserClass"] as? String ?? p["IOClass"] as? String ?? "", origem: classificarDriver(bundle: bundle)))
+    }
+    ler(entry)
+    var it: io_iterator_t = 0
+    if IORegistryEntryCreateIterator(entry, kIOServicePlane, IOOptionBits(kIORegistryIterateRecursively), &it) == KERN_SUCCESS {
+        var c = IOIteratorNext(it)
+        while c != 0 { ler(c); IOObjectRelease(c); c = IOIteratorNext(it) }
+        IOObjectRelease(it)
+    }
+    return achados.first { $0.origem == .terceiros } ?? achados.first
 }
 
 // Scans HID, USB and displays, any brand. Safe: only reads the system registry.
@@ -137,16 +188,18 @@ func detectarDispositivos() -> [Dispositivo] {
         if !e.conexao.contains(d.conexao) { e.conexao += ", " + d.conexao }
         if e.tipo == .outro { e.tipo = d.tipo }
         if e.bateriaSistema == nil { e.bateriaSistema = d.bateriaSistema }
+        if e.fabricante == nil { e.fabricante = d.fabricante }
+        if e.driver == nil || (e.driver?.origem != .terceiros && d.driver?.origem == .terceiros) { e.driver = d.driver }
         achados[d.id] = e
     }
-    func novo(_ nome: String, _ tipo: TipoDispositivo, _ vid: Int, _ pid: Int, _ conexao: String, _ detalhe: String, _ bateria: Int? = nil) -> Dispositivo {
+    func novo(_ nome: String, _ tipo: TipoDispositivo, _ vid: Int, _ pid: Int, _ conexao: String, _ detalhe: String, _ bateria: Int? = nil, _ fabricante: String? = nil, _ driver: InfoDriver? = nil) -> Dispositivo {
         let perfil = Perfis.perfil(vid: vid, pid: pid)
         return Dispositivo(id: "\(vid):\(pid)", nome: nome.isEmpty ? (perfil?.nome ?? t("Device")) : nome,
                            tipo: perfil?.tipo.flatMap { TipoDispositivo(rawValue: $0.capitalized) } ?? tipo,
-                           vid: vid, pid: pid, conexao: conexao, detalhe: detalhe, perfil: perfil, bateriaSistema: bateria)
+                           vid: vid, pid: pid, conexao: conexao, detalhe: detalhe, perfil: perfil, bateriaSistema: bateria, fabricante: fabricante, driver: driver)
     }
 
-    percorrer("IOHIDDevice") { d in
+    percorrer("IOHIDDevice") { d, entrada in
         let vid = d["VendorID"] as? Int ?? 0, pid = d["ProductID"] as? Int ?? 0
         let nome = d["Product"] as? String ?? ""
         if d["Built-In"] as? Bool == true { return } // the Mac's own keyboard and trackpad
@@ -155,15 +208,15 @@ func detectarDispositivos() -> [Dispositivo] {
         guard ehMouse || ehTeclado || Perfis.perfil(vid: vid, pid: pid) != nil || Perfis.ehFiltrado(vid: vid, nome: nome) else { return }
         let tipo: TipoDispositivo = ehMouse ? .mouse : ehTeclado ? .teclado : TipoDispositivo.doNome(nome)
         let transporte = d["Transport"] as? String ?? ""
-        juntar(novo(nome, tipo, vid, pid, transporte.isEmpty ? "HID" : transporte, "HID", d["BatteryPercent"] as? Int))
+        juntar(novo(nome, tipo, vid, pid, transporte.isEmpty ? "HID" : transporte, "HID", d["BatteryPercent"] as? Int, d["Manufacturer"] as? String, driverDoServico(entrada)))
     }
-    percorrer("IOUSBHostDevice") { d in
+    percorrer("IOUSBHostDevice") { d, entrada in
         let vid = d["idVendor"] as? Int ?? 0, pid = d["idProduct"] as? Int ?? 0
         let nome = d["USB Product Name"] as? String ?? d["kUSBProductString"] as? String ?? ""
         guard vid != 0x05AC else { return } // Apple: internal Mac parts
         let tipo = TipoDispositivo.doNome(nome)
         guard tipo != .outro || Perfis.ehFiltrado(vid: vid, nome: nome) else { return } // without a filter, only cameras, audio and displays
-        juntar(novo(nome, tipo, vid, pid, "USB", "USB"))
+        juntar(novo(nome, tipo, vid, pid, "USB", "USB", nil, d["USB Vendor Name"] as? String ?? d["kUSBVendorString"] as? String, driverDoServico(entrada)))
     }
     for tela in NSScreen.screens {
         guard let n = tela.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID, CGDisplayIsBuiltin(n) == 0 else { continue }

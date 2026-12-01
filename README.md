@@ -8,6 +8,7 @@ A free, open-source menu bar app for macOS that gives your mouse real settings:
 - **Battery** in the menu bar, with a low-battery alert. It uses the level macOS reports, or a profile for devices that need one.
 - **DPI levels** for devices that have a profile.
 - Detects **any accessory from any brand**: mice, keyboards, monitors (Dell monitors included), cameras and audio devices. Every accessory shows up on the Home screen. Today mice get full button remapping; monitors, cameras and keyboards are listed as detected, and any device can be taught battery and DPI through a profile.
+- Shows each device's **driver**: maker, whether macOS already has one, or a third-party driver. A button opens a web search (and the maker's support page, for known brands). Deskmate never downloads or installs drivers.
 - Opens at login. No Dock icon.
 - Speaks **English, Portuguese (Brazil) and Spanish**. It follows your Mac's language. To force one while testing: `DESKMATE_LANG=pt` (or `es`, `en`).
 
@@ -62,6 +63,7 @@ Only fill in registers if you know what they do: writing to the wrong register c
 Detection only reads the system registry (HID, USB and displays). `Deskmate --list` prints what was detected.
 
 ## Limits
+- Drivers are only reported, not installed: macOS has no public way to find the right driver for a device, so Deskmate shows what is bound and links to a web search, which opens only when you click.
 - Displays, cameras and keyboards are recognized but not controlled: their protocols (DDC/CI, UVC and others) are not implemented.
 - Remapping is global, not per device.
 - With several devices that have profiles, the menu bar shows the first one.
