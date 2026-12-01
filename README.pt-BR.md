@@ -6,6 +6,7 @@ App gratuito e de código aberto para a barra de menu do macOS que dá ajustes d
 
 - **Remapeia botões** de qualquer mouse: botão do meio, laterais 4 e 5 e inclinação da roda para esquerda/direita. São 32 ações em categorias (navegação, produtividade, sistema, janelas, multimídia, zoom, cliques), entre elas voltar/avançar página, organizar janelas, teclas de mídia, atalhos e abrir apps, arquivos ou páginas web.
 - **Personalize as teclas do teclado** com o desenho do teclado inteiro: escolha uma tecla e uma ação (as mesmas 32 do mouse). As teclas modificadoras não podem ser mudadas.
+- **Teclados Logitech por Bluetooth (HID++ 2.0):** nível de bateria e a chave das teclas do topo (mídia primeiro ou F1 a F12 primeiro). Testado em um modelo de teclado; outros aparelhos Logitech com HID++ podem funcionar.
 - **Bateria** na barra de menu, com aviso de carga baixa. Usa o nível que o macOS informa, ou um perfil para aparelhos que precisam dele.
 - **Níveis de DPI** para aparelhos que têm perfil.
 - Detecta **qualquer acessório de qualquer marca**: mouses, teclados, monitores (inclusive monitores Dell), câmeras e dispositivos de áudio. Todo acessório aparece na tela inicial. Hoje os mouses têm remapeamento completo de botões; monitores, câmeras e teclados aparecem como detectados, e qualquer aparelho pode ganhar bateria e DPI por meio de um perfil.

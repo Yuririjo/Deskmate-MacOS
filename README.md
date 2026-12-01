@@ -6,6 +6,7 @@ A free, open-source menu bar app for macOS that gives your mouse real settings:
 
 - **Remap buttons** on any mouse: middle button, side buttons 4 and 5, and wheel tilt left/right. 32 actions in categories (navigation, productivity, system, windows, media, zoom, clicks), including back/forward, window snapping, media keys, shortcuts, opening apps, files or web pages.
 - **Remap keyboard keys** with a drawing of the whole keyboard: pick a key, pick an action (the same 32 as the mouse). Modifier keys cannot be changed.
+- **Logitech keyboards over Bluetooth (HID++ 2.0):** battery level and the top-row switch (media keys first, or F1 to F12 first). Tested on one keyboard model; other Logitech devices that speak HID++ may work.
 - **Battery** in the menu bar, with a low-battery alert. It uses the level macOS reports, or a profile for devices that need one.
 - **DPI levels** for devices that have a profile.
 - Detects **any accessory from any brand**: mice, keyboards, monitors (Dell monitors included), cameras and audio devices. Every accessory shows up on the Home screen. Today mice get full button remapping; monitors, cameras and keyboards are listed as detected, and any device can be taught battery and DPI through a profile.

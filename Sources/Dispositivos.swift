@@ -100,6 +100,7 @@ struct Dispositivo: Identifiable, Equatable {
     var bateriaSistema: Int? // battery reported by macOS itself, when the device exposes it
     var fabricante: String?  // maker name reported by the device, when it does
     var driver: InfoDriver?  // driver macOS bound to the device, when the registry says so
+    var hidpp = false        // exposes the Logitech HID++ channel (vendor page 0xFF43)
     var controlavel: Bool { perfil?.controlavel ?? false }  // has a profile with registers: battery and/or DPI
     var gerenciavel: Bool { controlavel || tipo == .mouse || tipo == .teclado } // mice get button remapping and keyboards get key remapping
     var codigo: String { String(format: "%04X:%04X", vid, pid) }
@@ -190,6 +191,7 @@ func detectarDispositivos() -> [Dispositivo] {
         if e.tipo == .outro { e.tipo = d.tipo }
         if e.bateriaSistema == nil { e.bateriaSistema = d.bateriaSistema }
         if e.fabricante == nil { e.fabricante = d.fabricante }
+        if d.hidpp { e.hidpp = true }
         if e.driver == nil || (e.driver?.origem != .terceiros && d.driver?.origem == .terceiros) { e.driver = d.driver }
         achados[d.id] = e
     }
@@ -209,7 +211,9 @@ func detectarDispositivos() -> [Dispositivo] {
         guard ehMouse || ehTeclado || Perfis.perfil(vid: vid, pid: pid) != nil || Perfis.ehFiltrado(vid: vid, nome: nome) else { return }
         let tipo: TipoDispositivo = ehMouse ? .mouse : ehTeclado ? .teclado : TipoDispositivo.doNome(nome)
         let transporte = d["Transport"] as? String ?? ""
-        juntar(novo(nome, tipo, vid, pid, transporte.isEmpty ? "HID" : transporte, "HID", d["BatteryPercent"] as? Int, d["Manufacturer"] as? String, driverDoServico(entrada)))
+        var achado = novo(nome, tipo, vid, pid, transporte.isEmpty ? "HID" : transporte, "HID", d["BatteryPercent"] as? Int, d["Manufacturer"] as? String, driverDoServico(entrada))
+        achado.hidpp = (d["DeviceUsagePairs"] as? [[String: Int]])?.contains { $0["DeviceUsagePage"] == 0xFF43 } ?? false
+        juntar(achado)
     }
     percorrer("IOUSBHostDevice") { d, entrada in
         let vid = d["idVendor"] as? Int ?? 0, pid = d["idProduct"] as? Int ?? 0
@@ -233,25 +237,28 @@ func detectarDispositivos() -> [Dispositivo] {
 }
 
 typealias Leitura = (bateria: Int?, nivel: Int?)
-struct Snapshot { var dispositivos: [Dispositivo]; var leituras: [String: Leitura] }
+struct Snapshot { var dispositivos: [Dispositivo]; var leituras: [String: Leitura]; var midiaPrimeiro: [String: Bool] = [:] }
 
 // Detects and reads battery and DPI. Profile first; with no profile, uses the battery macOS reports. Run off the main queue.
 func lerTudo() -> Snapshot {
     let ds = detectarDispositivos()
     var l: [String: Leitura] = [:]
+    var midia: [String: Bool] = [:]
     for d in ds {
         var r: Leitura = (d.bateriaSistema, nil)
+        if d.hidpp, let h = lerHIDPP(d.vid, d.pid) { r.bateria = h.bateria ?? r.bateria; midia[d.id] = h.midiaPrimeiro }
         if d.controlavel, let p = d.perfil {
             if let reg = p.bateriaN { r.bateria = lerRegistro(p.vidN, p.pidN, reg).map { Int($0[2]) } ?? r.bateria }
             if let reg = p.dpiLeituraN { r.nivel = lerRegistro(p.vidN, p.pidN, reg).map { Int($0[2]) } }
         }
         if r.bateria != nil || r.nivel != nil { l[d.id] = r }
     }
-    return Snapshot(dispositivos: ds, leituras: l)
+    return Snapshot(dispositivos: ds, leituras: l, midiaPrimeiro: midia)
 }
 
 var dispositivosAchados: [Dispositivo] = []
 var leituras: [String: Leitura] = [:]
+var midiaPrimeiro: [String: Bool] = [:] // keyboards with the HID++ top-row switch: true = media keys first
 // Menu bar device: the first with a profile; otherwise the first that reports a battery.
 var dispositivoPrincipal: Dispositivo? {
     dispositivosAchados.first(where: { $0.controlavel }) ?? dispositivosAchados.first(where: { leituras[$0.id]?.bateria != nil })

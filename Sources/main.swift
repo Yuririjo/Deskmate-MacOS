@@ -195,6 +195,67 @@ let callback: CGEventTapCallBack = { _, tipo, evento, _ in
     return nil // swallow the original click (down and up)
 }
 
+// Logitech HID++ 2.0 over Bluetooth: long report 0x11, device index 0xFF. Each request gets a reply with the same feature index.
+// Always call off the main queue: it waits for replies on the current run loop (up to 1.5 s each).
+final class HIDPP {
+    private let gerente = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
+    private let d: IOHIDDevice
+    private let buf = UnsafeMutablePointer<UInt8>.allocate(capacity: 64)
+    fileprivate var respostas: [[UInt8]] = []
+    init?(_ vid: Int, _ pid: Int) {
+        IOHIDManagerSetDeviceMatching(gerente, [kIOHIDVendorIDKey: vid, kIOHIDProductIDKey: pid] as CFDictionary)
+        guard let dev = (IOHIDManagerCopyDevices(gerente) as? Set<IOHIDDevice>)?.first else { return nil }
+        let r = IOHIDDeviceOpen(dev, IOOptionBits(kIOHIDOptionsTypeNone))
+        if r != kIOReturnSuccess {
+            // keyboards need the Input Monitoring permission: ask once
+            if r == kIOReturnNotPermitted, IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeUnknown { IOHIDRequestAccess(kIOHIDRequestTypeListenEvent) }
+            return nil
+        }
+        d = dev
+        IOHIDDeviceRegisterInputReportCallback(d, buf, 64, { ctx, _, _, _, id, rep, len in
+            guard let ctx, id == 0x11 else { return }
+            Unmanaged<HIDPP>.fromOpaque(ctx).takeUnretainedValue().respostas.append(Array(UnsafeBufferPointer(start: rep, count: len)))
+        }, Unmanaged.passUnretained(self).toOpaque())
+        IOHIDDeviceScheduleWithRunLoop(d, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
+    }
+    deinit {
+        IOHIDDeviceUnscheduleFromRunLoop(d, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
+        IOHIDDeviceClose(d, IOOptionBits(kIOHIDOptionsTypeNone))
+        buf.deallocate()
+    }
+    // Request on a feature index and function. Returns the reply report, or nil on error or silence.
+    func pedir(_ idx: UInt8, _ fn: UInt8, _ p: [UInt8] = []) -> [UInt8]? {
+        respostas = []
+        var req = [UInt8](repeating: 0, count: 20); req[0] = 0x11; req[1] = 0xFF; req[2] = idx; req[3] = (fn << 4) | 0x07
+        for (i, b) in p.prefix(16).enumerated() { req[4 + i] = b }
+        guard IOHIDDeviceSetReport(d, kIOHIDReportTypeOutput, 0x11, req, 20) == kIOReturnSuccess else { return nil }
+        let fim = Date().addingTimeInterval(1.5)
+        while Date() < fim {
+            CFRunLoopRunInMode(.defaultMode, 0.05, false)
+            if let r = respostas.first(where: { $0.count >= 7 && (($0[2] == idx && ($0[3] & 0x0F) == 0x07) || $0[2] == 0xFF) }) { return r[2] == 0xFF ? nil : r }
+        }
+        return nil
+    }
+    // Index of a feature in this device (IRoot.GetFeature), or nil when the device does not have it.
+    func indice(_ feature: Int) -> UInt8? { pedir(0, 0, [UInt8(feature >> 8), UInt8(feature & 0xFF)]).flatMap { $0[4] == 0 ? nil : $0[4] } }
+}
+
+// Battery (feature 0x1004) and top-row switch (0x40A3: the value is the second byte of the reply, 1 = media keys first). Reads only.
+func lerHIDPP(_ vid: Int, _ pid: Int) -> (bateria: Int?, midiaPrimeiro: Bool?)? {
+    guard let c = HIDPP(vid, pid) else { return nil }
+    let bat = c.indice(0x1004).flatMap { c.pedir($0, 1) }.map { Int($0[4]) }.flatMap { (0...100).contains($0) ? $0 : nil }
+    let fn = c.indice(0x40A3).flatMap { c.pedir($0, 0) }.map { $0[5] == 1 }
+    return (bat, fn)
+}
+// Writes the top-row switch with a read-back. If the keyboard does not confirm, nothing else is changed.
+func definirTeclasDoTopo(_ d: Dispositivo, midiaPrimeiro valor: Bool) {
+    filaHID.async {
+        if let c = HIDPP(d.vid, d.pid), let i = c.indice(0x40A3) { _ = c.pedir(i, 1, [0x00, valor ? 1 : 0]) }
+        let s = lerTudo()
+        DispatchQueue.main.async { aplicar(s) }
+    }
+}
+
 // Register read/write: request [0x12, ID, data, 0...] and the reply comes in the same report (byte 2 = value).
 // shortcut: opens the device on every call. Always call off the main queue (the device may be slow to wake).
 // Warning: a profile's write register changes the device configuration. Only call it with valid data.
@@ -216,7 +277,7 @@ func lerRegistro(_ vid: Int, _ pid: Int, _ id: UInt8, dado: UInt8 = 0) -> [UInt8
 
 // The UI only reads the cache (dispositivosAchados and leituras); the real read runs on its own queue.
 let filaHID = DispatchQueue(label: "deskmate.hid")
-func aplicar(_ s: Snapshot) { dispositivosAchados = s.dispositivos; leituras = s.leituras; verificarBateria(); mudou() }
+func aplicar(_ s: Snapshot) { dispositivosAchados = s.dispositivos; leituras = s.leituras; midiaPrimeiro = s.midiaPrimeiro; verificarBateria(); mudou() }
 func atualizarLeitura() { filaHID.async { let s = lerTudo(); DispatchQueue.main.async { aplicar(s) } } }
 
 func nomeDaAcao(_ id: String) -> String {
@@ -461,7 +522,7 @@ if let i = CommandLine.arguments.firstIndex(of: "--render"), i + 1 < CommandLine
 }
 if CommandLine.arguments.contains("--list") { // read-only: only reads the system registry
     Perfis.carregar()
-    for d in detectarDispositivos() { print("\(d.codigo)  \(d.tipo.rawValue)  \(d.nome)  [\(d.conexao)]  buttons=\(d.gerenciavel) profile=\(d.controlavel) battery=\(d.bateriaSistema.map(String.init) ?? "-") maker=\(d.nomeFabricante ?? "-") driver=\(d.driver.map { "\($0.bundle) (\($0.origem))" } ?? "-")") }
+    for d in detectarDispositivos() { print("\(d.codigo)  \(d.tipo.rawValue)  \(d.nome)  [\(d.conexao)]  buttons=\(d.gerenciavel) profile=\(d.controlavel) battery=\(d.bateriaSistema.map(String.init) ?? "-") maker=\(d.nomeFabricante ?? "-") driver=\(d.driver.map { "\($0.bundle) (\($0.origem))" } ?? "-")" + (d.hidpp ? " hidpp=\(lerHIDPP(d.vid, d.pid).map { "battery=\($0.bateria.map(String.init) ?? "-") mediaFirst=\($0.midiaPrimeiro.map { String($0) } ?? "-")" } ?? "no access")" : "")) }
     exit(0)
 }
 registrarFontes()

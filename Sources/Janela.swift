@@ -41,6 +41,7 @@ final class Estado: ObservableObject {
     @Published var ajustes: [String: String] = [:]
     @Published var dispositivos: [Dispositivo] = []
     @Published var lidos: [String: Leitura] = [:] // copy of the global `leituras` for the UI
+    @Published var midia: [String: Bool] = [:]    // copy of `midiaPrimeiro`
     @Published var login = false
     @Published var permissao = true
     private var obs: NSObjectProtocol?
@@ -55,7 +56,7 @@ final class Estado: ObservableObject {
     var conectado: Bool { dispositivoPrincipal != nil && (bateria != nil || nivel != nil) }
 
     func recarregar() {
-        ajustes = config; dispositivos = dispositivosAchados; lidos = leituras
+        ajustes = config; dispositivos = dispositivosAchados; lidos = leituras; midia = midiaPrimeiro
         login = SMAppService.mainApp.status == .enabled
         permissao = AXIsProcessTrusted()
     }
@@ -166,7 +167,7 @@ struct Ajustes: View {
             case .botoes: return d.tipo == .mouse
             case .teclas: return d.tipo == .teclado
             case .info: return true
-            case .desempenho: return !(d.perfil?.niveis.isEmpty ?? true) || e.lidos[d.id]?.bateria != nil
+            case .desempenho: return !(d.perfil?.niveis.isEmpty ?? true) || e.lidos[d.id]?.bateria != nil || e.midia[d.id] != nil
             }
         }
         return HStack(spacing: 28) {
@@ -450,6 +451,19 @@ struct Ajustes: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(t("Battery")).font(Tema.roboto(14, "Medium")).foregroundStyle(Tema.textoFraco)
                     cartaoBateria(r?.bateria)
+                }
+            }
+            if let midia = e.midia[d.id] {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(t("Top row keys")).font(Tema.roboto(14, "Medium")).foregroundStyle(Tema.textoFraco)
+                    Toggle(isOn: Binding(get: { midia }, set: { definirTeclasDoTopo(d, midiaPrimeiro: $0) })) {
+                        Text(t("Media keys first (F1 to F12 need Fn)")).font(Tema.roboto(14, "Medium"))
+                    }
+                    .toggleStyle(.switch).padding(.horizontal, 16).padding(.vertical, 12)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Tema.cartao))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Tema.linha))
+                    Text(t("Saved inside the keyboard. It works on any Mac the keyboard connects to."))
+                        .font(Tema.roboto(12)).foregroundStyle(Tema.textoFraco)
                 }
             }
         }.padding(24)

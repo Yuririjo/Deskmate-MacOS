@@ -6,6 +6,7 @@ App gratuita y de código abierto para la barra de menús de macOS que da ajuste
 
 - **Reasigna botones** de cualquier ratón: botón central, laterales 4 y 5 e inclinación de la rueda a izquierda/derecha. Son 32 acciones en categorías (navegación, productividad, sistema, ventanas, multimedia, zoom, clics), entre ellas atrás/adelante, organizar ventanas, teclas multimedia, atajos y abrir apps, archivos o páginas web.
 - **Personaliza las teclas del teclado** con el dibujo del teclado completo: elige una tecla y una acción (las mismas 32 del ratón). Las teclas modificadoras no se pueden cambiar.
+- **Teclados Logitech por Bluetooth (HID++ 2.0):** nivel de batería y el interruptor de la fila superior (multimedia primero o F1 a F12 primero). Probado en un modelo de teclado; otros dispositivos Logitech con HID++ pueden funcionar.
 - **Batería** en la barra de menús, con aviso de carga baja. Usa el nivel que informa macOS, o un perfil para dispositivos que lo necesitan.
 - **Niveles de DPI** para dispositivos que tienen perfil.
 - Detecta **cualquier accesorio de cualquier marca**: ratones, teclados, monitores (incluidos los monitores Dell), cámaras y dispositivos de audio. Cada accesorio aparece en la pantalla de inicio. Hoy los ratones tienen reasignación completa de botones; los monitores, cámaras y teclados aparecen como detectados, y cualquier dispositivo puede recibir batería y DPI mediante un perfil.
