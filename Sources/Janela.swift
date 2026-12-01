@@ -62,13 +62,14 @@ final class Estado: ObservableObject {
 }
 
 enum Pagina: Equatable { case home, dispositivo(String), geral }
-enum Aba: String, CaseIterable { case botoes = "Buttons", desempenho = "Performance", info = "Info" }
+enum Aba: String, CaseIterable { case botoes = "Buttons", teclas = "Keys", desempenho = "Performance", info = "Info" }
 
 struct Ajustes: View {
     @ObservedObject private var e = Estado.compartilhado
     @State private var pagina: Pagina
     @State private var aba: Aba
     @State private var selecionado = "3"
+    @State private var selTecla = "k:12"
     @State private var pressionado: String?
 
     init(pagina: Pagina = .home, aba: Aba = .botoes) { _pagina = State(initialValue: pagina); _aba = State(initialValue: aba) }
@@ -93,13 +94,13 @@ struct Ajustes: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .frame(width: 760, height: 520)
+        .frame(width: 760, height: 580)
         .background(Tema.fundo)
         .foregroundStyle(Tema.texto)
         .onAppear { e.recarregar(); atualizarLeitura() }
         .onReceive(NotificationCenter.default.publisher(for: .dmmBotao)) { n in
             guard let c = n.object as? String else { return }
-            selecionado = c
+            if c.hasPrefix("k:") || c.hasPrefix("m:") { selTecla = c } else { selecionado = c }
             withAnimation(.easeOut(duration: 0.12)) { pressionado = c }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { withAnimation(.easeIn(duration: 0.25)) { if pressionado == c { pressionado = nil } } }
         }
@@ -160,7 +161,14 @@ struct Ajustes: View {
     }
 
     private func abas(_ d: Dispositivo) -> some View {
-        let lista = Aba.allCases.filter { $0 == .botoes ? d.tipo == .mouse : $0 == .info ? true : !(d.perfil?.niveis.isEmpty ?? true) || e.lidos[d.id]?.bateria != nil }
+        let lista = Aba.allCases.filter { a in
+            switch a {
+            case .botoes: return d.tipo == .mouse
+            case .teclas: return d.tipo == .teclado
+            case .info: return true
+            case .desempenho: return !(d.perfil?.niveis.isEmpty ?? true) || e.lidos[d.id]?.bateria != nil
+            }
+        }
         return HStack(spacing: 28) {
             ForEach(lista, id: \.self) { a in
                 Button { withAnimation(.easeInOut(duration: 0.15)) { aba = a } } label: {
@@ -242,7 +250,7 @@ struct Ajustes: View {
                 Text(d.nome).font(Tema.roboto(14, "Medium")).multilineTextAlignment(.center).lineLimit(2, reservesSpace: true)
                 Text("\(d.tipo.nome) · \(d.conexao)").font(Tema.roboto(12)).foregroundStyle(Tema.textoFraco).lineLimit(1)
                 HStack(spacing: 6) {
-                    chip(d.controlavel ? t("Full control") : d.gerenciavel ? t("Buttons") : t("Detected"), d.gerenciavel ? Tema.azulTexto : Tema.textoFraco)
+                    chip(d.controlavel ? t("Full control") : d.tipo == .teclado ? t("Keys") : d.gerenciavel ? t("Buttons") : t("Detected"), d.gerenciavel ? Tema.azulTexto : Tema.textoFraco)
                     if let b = bat { chip("\(b)%", b <= 20 ? Tema.alerta : Tema.textoFraco, "battery.\(b > 75 ? 100 : b > 50 ? 75 : b > 25 ? 50 : 25)") }
                 }
             }
@@ -276,6 +284,7 @@ struct Ajustes: View {
     @ViewBuilder private func paginaDispositivo(_ d: Dispositivo) -> some View {
         if !d.gerenciavel { paginaDetectado(d) }
         else if aba == .info { ScrollView { blocoInfo(d).padding(24) } }
+        else if aba == .teclas && d.tipo == .teclado { abaTeclas }
         else if aba == .botoes && d.tipo == .mouse { abaBotoes }
         else { abaDesempenho(d) }
     }
@@ -360,6 +369,23 @@ struct Ajustes: View {
                     .font(Tema.roboto(12)).foregroundStyle(Tema.textoFraco)
             }.frame(maxWidth: .infinity)
         }.padding(24)
+    }
+
+    // MARK: Keys tab
+
+    private var abaTeclas: some View {
+        let mapeadas = Set(e.ajustes.filter { ($0.key.hasPrefix("k:") || $0.key.hasPrefix("m:")) && $0.value != "padrao" }.keys)
+        return VStack(alignment: .leading, spacing: 12) {
+            DesenhoDoTeclado(selecionada: $selTecla, pressionada: pressionado, mapeadas: mapeadas)
+                .padding(.vertical, 10).frame(maxWidth: .infinity)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Tema.cartao))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Tema.linha))
+            linha(selTecla, tituloDaTecla(selTecla))
+                .background(RoundedRectangle(cornerRadius: 12).fill(Tema.cartao))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Tema.linha))
+            Text(t("Press a key and it lights up. Changes apply to every keyboard connected to the Mac. Modifier keys (grayed out) cannot be changed."))
+                .font(Tema.roboto(12)).foregroundStyle(Tema.textoFraco).fixedSize(horizontal: false, vertical: true)
+        }.padding(.horizontal, 24).padding(.vertical, 16)
     }
 
     private func botaoAcao(_ chave: String, _ id: String, _ atual: String) -> some View {
@@ -530,6 +556,73 @@ struct Ajustes: View {
 }
 
 // Top view of a mouse; each part is clickable and lights up when the real button is pressed.
+// MARK: Keyboard drawing
+
+struct Tecla: Identifiable {
+    let id: String          // "k:<keycode>" or "m:<media type>"
+    let rotulo: String
+    var largura = 1.0       // in key units
+    var icone: String? = nil
+    var fixa = false        // modifiers do not produce a normal key event, so they cannot be remapped
+}
+private func tk(_ r: String, _ c: Int, _ w: Double = 1, fixa: Bool = false) -> Tecla { Tecla(id: "k:\(c)", rotulo: r, largura: w, fixa: fixa) }
+private func letras(_ pares: [(String, Int)]) -> [Tecla] { pares.map { tk($0.0, $0.1) } }
+// shortcut: fixed ANSI layout with physical key codes. Labels do not follow other layouts (ABNT2 extra keys are missing). Extend if needed.
+let fileirasDoTeclado: [[Tecla]] = [
+    [tk("Esc", 53)] + letras(zip(["F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"], [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]).map { ($0, $1) }),
+    letras([("`", 50), ("1", 18), ("2", 19), ("3", 20), ("4", 21), ("5", 23), ("6", 22), ("7", 26), ("8", 28), ("9", 25), ("0", 29), ("-", 27), ("=", 24)]) + [tk("Delete", 51, 2)],
+    [tk("Tab", 48, 1.5)] + letras([("Q", 12), ("W", 13), ("E", 14), ("R", 15), ("T", 17), ("Y", 16), ("U", 32), ("I", 34), ("O", 31), ("P", 35), ("[", 33), ("]", 30)]) + [tk("\\", 42, 1.5)],
+    [tk("⇪", 57, 1.75, fixa: true)] + letras([("A", 0), ("S", 1), ("D", 2), ("F", 3), ("G", 5), ("H", 4), ("J", 38), ("K", 40), ("L", 37), (";", 41), ("'", 39)]) + [tk("Return", 36, 2.25)],
+    [tk("⇧", 56, 2.25, fixa: true)] + letras([("Z", 6), ("X", 7), ("C", 8), ("V", 9), ("B", 11), ("N", 45), ("M", 46), (",", 43), (".", 47), ("/", 44)]) + [tk("⇧", 60, 2.75, fixa: true)],
+    [tk("fn", 63, 1, fixa: true), tk("⌃", 59, 1, fixa: true), tk("⌥", 58, 1, fixa: true), tk("⌘", 55, 1.25, fixa: true), tk(t("Space"), 49, 4.5),
+     tk("⌘", 54, 1.25, fixa: true), tk("⌥", 61, 1, fixa: true)] + letras([("←", 123), ("↑", 126), ("↓", 125), ("→", 124)]),
+]
+// Top-row media keys. Many keyboards send these as system events instead of F1 to F12, so they get their own strip.
+let teclasDeMidia: [Tecla] = [
+    Tecla(id: "m:3", rotulo: t("Brightness down"), icone: "sun.min"), Tecla(id: "m:2", rotulo: t("Brightness up"), icone: "sun.max"),
+    Tecla(id: "m:18", rotulo: acoes["anterior"]!.nome, icone: "backward.fill"), Tecla(id: "m:16", rotulo: acoes["playPause"]!.nome, icone: "playpause.fill"),
+    Tecla(id: "m:17", rotulo: acoes["proxima"]!.nome, icone: "forward.fill"), Tecla(id: "m:7", rotulo: acoes["mudo"]!.nome, icone: "speaker.slash.fill"),
+    Tecla(id: "m:1", rotulo: acoes["volMenos"]!.nome, icone: "speaker.wave.1.fill"), Tecla(id: "m:0", rotulo: acoes["volMais"]!.nome, icone: "speaker.wave.3.fill"),
+]
+func tituloDaTecla(_ chave: String) -> String {
+    if let m = teclasDeMidia.first(where: { $0.id == chave }) { return m.rotulo }
+    return tf("Key: %@", fileirasDoTeclado.joined().first { $0.id == chave }?.rotulo ?? chave)
+}
+
+struct DesenhoDoTeclado: View {
+    @Binding var selecionada: String
+    var pressionada: String?
+    var mapeadas: Set<String>
+    private let unidade: CGFloat = 45, vao: CGFloat = 3, altura: CGFloat = 31
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: vao) {
+            HStack(spacing: 0) { ForEach(teclasDeMidia) { tecla($0, unidades: 1.875) } }
+            Color.clear.frame(height: 4)
+            ForEach(Array(fileirasDoTeclado.enumerated()), id: \.offset) { _, linha in
+                HStack(spacing: 0) { ForEach(linha) { tecla($0, unidades: $0.largura) } }
+            }
+        }
+        .fixedSize().frame(maxWidth: .infinity)
+    }
+
+    private func tecla(_ k: Tecla, unidades: Double) -> some View {
+        let ativa = selecionada == k.id, acesa = pressionada == k.id
+        return Button { selecionada = k.id } label: {
+            Group { if let i = k.icone { Image(systemName: i) } else { Text(verbatim: k.rotulo) } }
+                .font(Tema.roboto(11, "Medium")).lineLimit(1)
+                .frame(width: CGFloat(unidades) * unidade - vao, height: altura)
+                .foregroundStyle(k.fixa ? Tema.textoFraco.opacity(0.55) : ativa ? Color.white : Tema.texto)
+                .background(RoundedRectangle(cornerRadius: 6).fill(acesa ? Tema.azul.opacity(0.55) : ativa ? Tema.azul : Tema.fundo))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Tema.linha))
+                .overlay(alignment: .topTrailing) { if mapeadas.contains(k.id) { Circle().fill(ativa ? Color.white : Tema.azul).frame(width: 6, height: 6).padding(3) } }
+        }
+        .buttonStyle(.plain).disabled(k.fixa).padding(.trailing, vao)
+        .accessibilityLabel(k.icone == nil ? tf("Key: %@", k.rotulo) : k.rotulo)
+        .accessibilityAddTraits(ativa ? .isSelected : [])
+    }
+}
+
 struct DesenhoDoMouse: View {
     @Binding var selecionado: String
     var pressionado: String?
@@ -663,9 +756,9 @@ enum Janela {
     }
     leituras = ["\(0x1234):\(0x0001)": (bateria: 82, nivel: 2)]
     Estado.compartilhado.recarregar()
-    let mouse = "\(0x1234):\(0x0001)", teclado = "\(0x1234):\(0x0002)"
+    let mouse = "\(0x1234):\(0x0001)", teclado = "\(0x1234):\(0x0002)", monitor = "\(0x1234):\(0x0003)"
     let paginas: [(String, Pagina, Aba)] = [("home", .home, .botoes), ("botoes", .dispositivo(mouse), .botoes),
-                                            ("desempenho", .dispositivo(mouse), .desempenho), ("detectado", .dispositivo(teclado), .botoes),
+                                            ("desempenho", .dispositivo(mouse), .desempenho), ("teclas", .dispositivo(teclado), .teclas), ("detectado", .dispositivo(monitor), .botoes),
                                             ("geral", .geral, .botoes)]
     for (nomePag, pag, aba) in paginas {
         for (nome, esquema) in [("claro", ColorScheme.light), ("escuro", ColorScheme.dark)] {

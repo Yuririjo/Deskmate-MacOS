@@ -5,6 +5,7 @@
 App gratuita y de código abierto para la barra de menús de macOS que da ajustes reales a tu ratón:
 
 - **Reasigna botones** de cualquier ratón: botón central, laterales 4 y 5 e inclinación de la rueda a izquierda/derecha. Son 32 acciones en categorías (navegación, productividad, sistema, ventanas, multimedia, zoom, clics), entre ellas atrás/adelante, organizar ventanas, teclas multimedia, atajos y abrir apps, archivos o páginas web.
+- **Personaliza las teclas del teclado** con el dibujo del teclado completo: elige una tecla y una acción (las mismas 32 del ratón). Las teclas modificadoras no se pueden cambiar.
 - **Batería** en la barra de menús, con aviso de carga baja. Usa el nivel que informa macOS, o un perfil para dispositivos que lo necesitan.
 - **Niveles de DPI** para dispositivos que tienen perfil.
 - Detecta **cualquier accesorio de cualquier marca**: ratones, teclados, monitores (incluidos los monitores Dell), cámaras y dispositivos de audio. Cada accesorio aparece en la pantalla de inicio. Hoy los ratones tienen reasignación completa de botones; los monitores, cámaras y teclados aparecen como detectados, y cualquier dispositivo puede recibir batería y DPI mediante un perfil.
@@ -63,6 +64,7 @@ Completa los registros solo si sabes lo que hacen: escribir en el registro equiv
 La detección solo lee el registro del sistema (HID, USB y pantallas). `Deskmate --list` muestra lo detectado.
 
 ## Límites
+- El cambio de teclas vale para todos los teclados conectados al Mac, porque macOS no dice qué teclado envió la tecla. El dibujo usa la disposición ANSI.
 - Los controladores solo se informan, no se instalan: macOS no tiene forma pública de hallar el correcto, así que Deskmate muestra lo que está ligado y lleva a una búsqueda web, que solo se abre al hacer clic.
 - Pantallas, cámaras y teclados se reconocen pero no se controlan: sus protocolos (DDC/CI, UVC y otros) no están implementados.
 - La reasignación es global, no por dispositivo.

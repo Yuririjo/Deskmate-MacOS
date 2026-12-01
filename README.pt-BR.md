@@ -5,6 +5,7 @@
 App gratuito e de código aberto para a barra de menu do macOS que dá ajustes de verdade ao seu mouse:
 
 - **Remapeia botões** de qualquer mouse: botão do meio, laterais 4 e 5 e inclinação da roda para esquerda/direita. São 32 ações em categorias (navegação, produtividade, sistema, janelas, multimídia, zoom, cliques), entre elas voltar/avançar página, organizar janelas, teclas de mídia, atalhos e abrir apps, arquivos ou páginas web.
+- **Personalize as teclas do teclado** com o desenho do teclado inteiro: escolha uma tecla e uma ação (as mesmas 32 do mouse). As teclas modificadoras não podem ser mudadas.
 - **Bateria** na barra de menu, com aviso de carga baixa. Usa o nível que o macOS informa, ou um perfil para aparelhos que precisam dele.
 - **Níveis de DPI** para aparelhos que têm perfil.
 - Detecta **qualquer acessório de qualquer marca**: mouses, teclados, monitores (inclusive monitores Dell), câmeras e dispositivos de áudio. Todo acessório aparece na tela inicial. Hoje os mouses têm remapeamento completo de botões; monitores, câmeras e teclados aparecem como detectados, e qualquer aparelho pode ganhar bateria e DPI por meio de um perfil.
@@ -63,6 +64,7 @@ Só preencha registros se souber o que fazem: escrever no registro errado muda a
 A detecção só lê o registro do sistema (HID, USB e telas). `Deskmate --list` mostra o que foi detectado.
 
 ## Limites
+- A troca de teclas vale para todo teclado ligado ao Mac, porque o macOS não diz qual teclado enviou a tecla. O desenho usa o layout ANSI.
 - Drivers só são informados, não instalados: o macOS não tem forma pública de achar o driver certo, então o Deskmate mostra o que está ligado e leva a uma busca na web, que só abre quando você clica.
 - Telas, câmeras e teclados são reconhecidos, mas não controlados: seus protocolos (DDC/CI, UVC e outros) não estão implementados.
 - O remapeamento é global, não por aparelho.

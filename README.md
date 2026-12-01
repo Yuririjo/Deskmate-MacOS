@@ -5,6 +5,7 @@
 A free, open-source menu bar app for macOS that gives your mouse real settings:
 
 - **Remap buttons** on any mouse: middle button, side buttons 4 and 5, and wheel tilt left/right. 32 actions in categories (navigation, productivity, system, windows, media, zoom, clicks), including back/forward, window snapping, media keys, shortcuts, opening apps, files or web pages.
+- **Remap keyboard keys** with a drawing of the whole keyboard: pick a key, pick an action (the same 32 as the mouse). Modifier keys cannot be changed.
 - **Battery** in the menu bar, with a low-battery alert. It uses the level macOS reports, or a profile for devices that need one.
 - **DPI levels** for devices that have a profile.
 - Detects **any accessory from any brand**: mice, keyboards, monitors (Dell monitors included), cameras and audio devices. Every accessory shows up on the Home screen. Today mice get full button remapping; monitors, cameras and keyboards are listed as detected, and any device can be taught battery and DPI through a profile.
@@ -63,6 +64,7 @@ Only fill in registers if you know what they do: writing to the wrong register c
 Detection only reads the system registry (HID, USB and displays). `Deskmate --list` prints what was detected.
 
 ## Limits
+- Key remapping applies to every keyboard connected to the Mac, because macOS does not say which keyboard sent a key. The drawing uses an ANSI layout.
 - Drivers are only reported, not installed: macOS has no public way to find the right driver for a device, so Deskmate shows what is bound and links to a web search, which opens only when you click.
 - Displays, cameras and keyboards are recognized but not controlled: their protocols (DDC/CI, UVC and others) are not implemented.
 - Remapping is global, not per device.

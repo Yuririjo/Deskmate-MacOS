@@ -75,12 +75,21 @@ func salvar() {
     try? JSONEncoder().encode(config).write(to: arquivo)
 }
 
+// Events the app posts carry this mark so the key tap never remaps them (no loops).
+let marcaPropria: Int64 = 0x444D
+var engolidas = Set<Int64>() // key codes whose keyDown we swallowed
+var tapAtivo: CFMachPort?
+// Action for a key ("k:<keycode>" or "m:<media type>"), or nil when it keeps its default behavior.
+func acaoMapeada(_ chave: String) -> String? { config[chave].flatMap { $0 == "padrao" ? nil : $0 } }
+
 func teclaMidia(_ k: Int32) {
     for down in [true, false] {
         let flags = NSEvent.ModifierFlags(rawValue: down ? 0xa00 : 0xb00)
         let dados = Int((k << 16) | ((down ? 0xa : 0xb) << 8))
-        NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
-                           context: nil, subtype: 8, data1: dados, data2: -1)?.cgEvent?.post(tap: .cghidEventTap)
+        let e = NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                                   context: nil, subtype: 8, data1: dados, data2: -1)?.cgEvent
+        e?.setIntegerValueField(.eventSourceUserData, value: marcaPropria)
+        e?.post(tap: .cghidEventTap)
     }
 }
 
@@ -92,6 +101,7 @@ func cliqueSintetico(_ tipo: String) {
         for t in [down, up] {
             let e = CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: pos, mouseButton: botao)
             e?.setIntegerValueField(.mouseEventClickState, value: Int64(estado))
+            e?.setIntegerValueField(.eventSourceUserData, value: marcaPropria)
             e?.post(tap: .cghidEventTap)
         }
     }
@@ -134,6 +144,7 @@ func disparar(_ id: String) {
     for down in [true, false] {
         let e = CGEvent(keyboardEventSource: fonte, virtualKey: k, keyDown: down)
         e?.flags = seta ? a.flags.union([.maskSecondaryFn, .maskNumericPad]) : a.flags
+        e?.setIntegerValueField(.eventSourceUserData, value: marcaPropria)
         e?.post(tap: .cghidEventTap)
     }
 }
@@ -143,7 +154,29 @@ func destacar(_ chave: String) { DispatchQueue.main.async { NotificationCenter.d
 
 var ultimaInclinacao = Date.distantPast
 let callback: CGEventTapCallBack = { _, tipo, evento, _ in
-    if tipo == .tapDisabledByTimeout || tipo == .tapDisabledByUserInput { return Unmanaged.passUnretained(evento) }
+    if tipo == .tapDisabledByTimeout || tipo == .tapDisabledByUserInput {
+        if let t = tapAtivo { CGEvent.tapEnable(tap: t, enable: true) } // macOS turns a slow tap off; turn it back on
+        return Unmanaged.passUnretained(evento)
+    }
+    if evento.getIntegerValueField(.eventSourceUserData) == marcaPropria { return Unmanaged.passUnretained(evento) }
+    if tipo == .keyDown || tipo == .keyUp {
+        let codigo = evento.getIntegerValueField(.keyboardEventKeycode), chave = "k:\(codigo)"
+        if tipo == .keyUp { return engolidas.remove(codigo) != nil ? nil : Unmanaged.passUnretained(evento) } // only end what we started
+        if evento.getIntegerValueField(.keyboardEventAutorepeat) == 0 { destacar(chave) } // lights the key in the window, mapped or not
+        // Never take a key held with Command, Control or Option: it would break shortcuts such as Cmd+Q.
+        guard let id = acaoMapeada(chave), evento.flags.intersection([.maskCommand, .maskControl, .maskAlternate]).isEmpty else {
+            return Unmanaged.passUnretained(evento)
+        }
+        if engolidas.insert(codigo).inserted, id != "nada" { disparar(id) } // a repeat finds it already in the set: no second action
+        return nil
+    }
+    if tipo.rawValue == 14 { // system-defined: brightness, volume and play keys
+        guard let ns = NSEvent(cgEvent: evento), ns.subtype.rawValue == 8 else { return Unmanaged.passUnretained(evento) }
+        let chave = "m:\((ns.data1 & 0xFFFF0000) >> 16)", estado = ns.data1 & 0xFFFF
+        guard let id = acaoMapeada(chave) else { return Unmanaged.passUnretained(evento) }
+        if (estado & 0xFF00) >> 8 == 0xA, estado & 1 == 0 { destacar(chave); if id != "nada" { disparar(id) } } // key down, not auto-repeat
+        return nil
+    }
     if tipo == .scrollWheel {
         // wheel tilt = stepped horizontal scroll (not continuous, so trackpads are ignored)
         let h = evento.getIntegerValueField(.scrollWheelEventDeltaAxis2)
@@ -211,7 +244,7 @@ func definirMostrarBateria(_ ligado: Bool) { config["mostrarBateria"] = ligado ?
 
 // Actions shared by the menu and the settings window.
 func definirAcao(_ chave: String, _ id: String) { config[chave] = id; salvar(); mudou() }
-func restaurarTudo() { for (chave, _) in botoes { config[chave] = "padrao" }; salvar(); mudou() }
+func restaurarTudo() { for chave in Array(config.keys) where chave.hasPrefix("k:") || chave.hasPrefix("m:") { config[chave] = "padrao" }; for (chave, _) in botoes { config[chave] = "padrao" }; salvar(); mudou() }
 // Writes the DPI level to the register defined by the device profile. Only accepts levels listed in the profile.
 func definirNivelDPI(_ n: Int, _ d: Dispositivo? = nil) {
     guard let p = (d ?? dispositivoPrincipal)?.perfil, let escrita = p.dpiEscritaN, p.niveis.contains(where: { $0.0 == n }) else { return }
@@ -289,10 +322,11 @@ final class Delegado: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func ligarTap() {
-        let tipos: [CGEventType] = [.otherMouseDown, .otherMouseUp, .scrollWheel]
+        let tipos: [CGEventType] = [.otherMouseDown, .otherMouseUp, .scrollWheel, .keyDown, .keyUp, CGEventType(rawValue: 14)!]
         let mask = tipos.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
         tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: mask, callback: callback, userInfo: nil)
         guard let tap else { print("Failed to create the event tap"); return }
+        tapAtivo = tap
         CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
         print("Event tap on")

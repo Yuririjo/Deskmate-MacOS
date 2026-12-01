@@ -101,7 +101,7 @@ struct Dispositivo: Identifiable, Equatable {
     var fabricante: String?  // maker name reported by the device, when it does
     var driver: InfoDriver?  // driver macOS bound to the device, when the registry says so
     var controlavel: Bool { perfil?.controlavel ?? false }  // has a profile with registers: battery and/or DPI
-    var gerenciavel: Bool { controlavel || tipo == .mouse } // mice always get button remapping
+    var gerenciavel: Bool { controlavel || tipo == .mouse || tipo == .teclado } // mice get button remapping and keyboards get key remapping
     var codigo: String { String(format: "%04X:%04X", vid, pid) }
     var marca: (nome: String, url: String)? { suporteFabricante[vid] }
     var nomeFabricante: String? { let f = fabricante?.trimmingCharacters(in: .whitespaces); return (f?.isEmpty == false ? f : nil) ?? marca?.nome }
