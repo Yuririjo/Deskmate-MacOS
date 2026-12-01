@@ -5,7 +5,7 @@
 App gratuito e de código aberto para a barra de menu do macOS que dá ajustes de verdade ao seu mouse:
 
 - **Remapeia botões** de qualquer mouse: botão do meio, laterais 4 e 5 e inclinação da roda para esquerda/direita. São 32 ações em categorias (navegação, produtividade, sistema, janelas, multimídia, zoom, cliques), entre elas voltar/avançar página, organizar janelas, teclas de mídia, atalhos e abrir apps, arquivos ou páginas web.
-- **Personalize só as teclas de função**, e só as que o aparelho permite. Um teclado Logitech que declara as teclas reprogramáveis (HID++) mostra exatamente essas; qualquer outro teclado mostra F1 a F12 e as teclas de mídia. As mesmas 32 ações do mouse.
+- **Personalize só as teclas de função**, e só as que o aparelho permite. Um teclado Logitech que declara as teclas reprogramáveis (HID++) mostra exatamente essas; qualquer outro teclado mostra F1 a F12 e as teclas de mídia. Em um teclado Logitech, cada tecla só vira outra função que o próprio teclado tem (busca, emoji, mudo…); em outros teclados, uma função de mídia.
 - **Teclados Logitech por Bluetooth (HID++ 2.0):** nível de bateria e a chave das teclas do topo (mídia primeiro ou F1 a F12 primeiro). Testado em um modelo de teclado; outros aparelhos Logitech com HID++ podem funcionar.
 - **Bateria** na barra de menu, com aviso de carga baixa. Usa o nível que o macOS informa, ou um perfil para aparelhos que precisam dele.
 - **Níveis de DPI** para aparelhos que têm perfil.

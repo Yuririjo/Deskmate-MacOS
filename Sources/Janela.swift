@@ -383,12 +383,12 @@ struct Ajustes: View {
                 .background(RoundedRectangle(cornerRadius: 12).fill(Tema.cartao))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Tema.linha))
             if !atual.isEmpty {
-                linha(atual, tituloDaTecla(atual, linhas))
+                linha(atual, tituloDaTecla(atual, linhas), funcoes: atual.hasPrefix("c:") ? funcoesPara(d, atual) : nil, soMidia: !atual.hasPrefix("c:"))
                     .background(RoundedRectangle(cornerRadius: 12).fill(Tema.cartao))
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(Tema.linha))
             }
-            Text(d.controles.isEmpty ? t("Only function keys can change. Changes apply to every keyboard connected to the Mac. Press a key and it lights up.")
-                 : t("Only function keys can change, and only the ones this keyboard allows. Grayed keys are fixed by the keyboard. Press a key and it lights up."))
+            Text(d.controles.isEmpty ? t("Only function keys can change, and only to media functions the keyboard already has. Changes apply to every keyboard connected to the Mac. Press a key and it lights up.")
+                 : t("Each key can only become another function this keyboard already has. Grayed keys are fixed by the keyboard."))
                 .font(Tema.roboto(12)).foregroundStyle(Tema.textoFraco).fixedSize(horizontal: false, vertical: true)
         }.padding(.horizontal, 24).padding(.vertical, 16)
     }
@@ -399,7 +399,13 @@ struct Ajustes: View {
         }
     }
 
-    private func linha(_ chave: String, _ titulo: String) -> some View {
+    // Functions this keyboard itself offers for a key: its other controls, never itself nor Easy-Switch.
+    private func funcoesPara(_ d: Dispositivo, _ chave: String) -> [(id: String, nome: String)] {
+        d.controles.filter { "c:\($0.cid)" != chave && !trocaDeHost.contains($0.cid) }.map { (id: "fn:\($0.cid)", nome: nomeDaFuncao($0.cid)) }
+    }
+
+    // `funcoes` (keyboard with HID++): the menu lists only those. `soMidia` (other keyboards): the menu lists only the media actions.
+    private func linha(_ chave: String, _ titulo: String, funcoes: [(id: String, nome: String)]? = nil, soMidia: Bool = false) -> some View {
         let atual = e.ajustes[chave] ?? "padrao"
         let aceso = pressionado == chave
         return HStack(spacing: 12) {
@@ -408,14 +414,22 @@ struct Ajustes: View {
             Menu {
                 ForEach(acoesFixas, id: \.self) { id in botaoAcao(chave, id, atual) }
                 Divider()
-                ForEach(categorias, id: \.nome) { c in
-                    Menu {
-                        ForEach(c.ids, id: \.self) { id in botaoAcao(chave, id, atual) }
-                    } label: { Label(t(c.nome), systemImage: c.icone) }
+                if let funcoes {
+                    ForEach(funcoes, id: \.id) { f in
+                        Button { definirAcao(chave, f.id) } label: { if atual == f.id { Label(f.nome, systemImage: "checkmark") } else { Text(f.nome) } }
+                    }
+                } else if soMidia {
+                    ForEach(categorias.filter { $0.nome == "Media" }.flatMap { $0.ids }, id: \.self) { id in botaoAcao(chave, id, atual) }
+                } else {
+                    ForEach(categorias, id: \.nome) { c in
+                        Menu {
+                            ForEach(c.ids, id: \.self) { id in botaoAcao(chave, id, atual) }
+                        } label: { Label(t(c.nome), systemImage: c.icone) }
+                    }
+                    Divider()
+                    Button(t("Open file, folder or app…")) { escolherArquivoPara(chave) }
+                    Button(t("Open web page…")) { escolherPaginaPara(chave) }
                 }
-                Divider()
-                Button(t("Open file, folder or app…")) { escolherArquivoPara(chave) }
-                Button(t("Open web page…")) { escolherPaginaPara(chave) }
             } label: {
                 HStack {
                     Text(nomeDaAcao(atual)).font(Tema.roboto(13)).lineLimit(1)

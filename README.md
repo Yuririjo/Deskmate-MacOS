@@ -5,7 +5,7 @@
 A free, open-source menu bar app for macOS that gives your mouse real settings:
 
 - **Remap buttons** on any mouse: middle button, side buttons 4 and 5, and wheel tilt left/right. 32 actions in categories (navigation, productivity, system, windows, media, zoom, clicks), including back/forward, window snapping, media keys, shortcuts, opening apps, files or web pages.
-- **Remap function keys** only, and only the ones the device allows. A Logitech keyboard that declares its reprogrammable keys (HID++) gets exactly those; any other keyboard gets F1 to F12 and the media keys. Same 32 actions as the mouse.
+- **Remap function keys** only, and only the ones the device allows. A Logitech keyboard that declares its reprogrammable keys (HID++) gets exactly those; any other keyboard gets F1 to F12 and the media keys. On a Logitech keyboard each key can only become another function the keyboard itself has (search, emoji, mute…); on other keyboards, a media function.
 - **Logitech keyboards over Bluetooth (HID++ 2.0):** battery level and the top-row switch (media keys first, or F1 to F12 first). Tested on one keyboard model; other Logitech devices that speak HID++ may work.
 - **Battery** in the menu bar, with a low-battery alert. It uses the level macOS reports, or a profile for devices that need one.
 - **DPI levels** for devices that have a profile.

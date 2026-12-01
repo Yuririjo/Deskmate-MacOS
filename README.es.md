@@ -5,7 +5,7 @@
 App gratuita y de código abierto para la barra de menús de macOS que da ajustes reales a tu ratón:
 
 - **Reasigna botones** de cualquier ratón: botón central, laterales 4 y 5 e inclinación de la rueda a izquierda/derecha. Son 32 acciones en categorías (navegación, productividad, sistema, ventanas, multimedia, zoom, clics), entre ellas atrás/adelante, organizar ventanas, teclas multimedia, atajos y abrir apps, archivos o páginas web.
-- **Personaliza solo las teclas de función**, y solo las que el dispositivo permite. Un teclado Logitech que declara sus teclas reprogramables (HID++) muestra exactamente esas; cualquier otro teclado muestra F1 a F12 y las teclas multimedia. Las mismas 32 acciones del ratón.
+- **Personaliza solo las teclas de función**, y solo las que el dispositivo permite. Un teclado Logitech que declara sus teclas reprogramables (HID++) muestra exactamente esas; cualquier otro teclado muestra F1 a F12 y las teclas multimedia. En un teclado Logitech, cada tecla solo se convierte en otra función que el propio teclado tiene (búsqueda, emoji, silencio…); en otros teclados, una función multimedia.
 - **Teclados Logitech por Bluetooth (HID++ 2.0):** nivel de batería y el interruptor de la fila superior (multimedia primero o F1 a F12 primero). Probado en un modelo de teclado; otros dispositivos Logitech con HID++ pueden funcionar.
 - **Batería** en la barra de menús, con aviso de carga baja. Usa el nivel que informa macOS, o un perfil para dispositivos que lo necesitan.
 - **Niveles de DPI** para dispositivos que tienen perfil.

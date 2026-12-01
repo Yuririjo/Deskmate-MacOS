@@ -84,8 +84,15 @@ var tapAtivo: CFMachPort?
 let codigosDeFuncao = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111] // F1 to F12
 func acaoMapeada(_ chave: String) -> String? {
     if chave.hasPrefix("k:"), !codigosDeFuncao.contains(Int(chave.dropFirst(2)) ?? -1) { return nil }
+    if chave.hasPrefix("c:"), let v = config[chave], v != "nada", !v.hasPrefix("fn:") { return nil } // a device control only takes device functions
     return config[chave].flatMap { $0 == "padrao" ? nil : $0 }
 }
+// Functions a Logitech keyboard can give to a key (HID++ control ids), named by what they do. Easy-Switch keys are left out on purpose:
+// they would move the keyboard away from this Mac. A control not listed here shows as "Function 0x....".
+let funcoesDoAparelho: [Int: String] = [0x6E: "Show desktop", 0xD4: "Search", 0xCE: "Back", 0x103: "Dictation", 0x108: "Emoji", 0x10A: "Screen capture",
+                                       0xE5: "Play / pause", 0xE7: "Mute", 0xE8: "Volume down", 0xE9: "Volume up", 0x117: "Delete"]
+let trocaDeHost: Set<Int> = [0xD1, 0xD2, 0xD3]
+func nomeDaFuncao(_ cid: Int) -> String { funcoesDoAparelho[cid].map { t($0) } ?? tf("Function %@", String(format: "0x%04X", cid)) }
 // Pressed control ids of a HID++ "diverted buttons" notification (feature index `idx`, event 0), or nil for any other report.
 func cidsPressionados(_ r: [UInt8], idx: UInt8) -> Set<Int>? {
     guard r.count >= 12, r[2] == idx, r[3] == 0x00 else { return nil }
@@ -299,10 +306,12 @@ func definirTeclasDoTopo(_ d: Dispositivo, midiaPrimeiro valor: Bool) {
     }
 }
 
-// Function-key remapping the way the maker's software does it: the keyboard "diverts" a reprogrammable key to us (HID++ 0x1B04, set reporting),
-// sends its presses as notifications, and we run the action. Only mapped keys are diverted. The divert is temporary and a reconnect drops it,
-// so every refresh sends it again. The first time a keyboard is seen, any divert left by an earlier run (crash, kill) is cleared.
-// `desviados` lists keys that MAY be diverted (a request without a reply counts), so a later "off" is always tried.
+// Function-key remapping the way the maker's software does it, with HID++ 0x1B04 "set reporting":
+// - a key set to a device function (`fn:<cid>`) gets that function as its target: the keyboard itself does the work, we are not in the loop;
+// - a key set to "nada" is diverted to us and we ignore its presses.
+// Both are temporary (a reconnect drops them), so every refresh sends them again. The first time a keyboard is seen, anything left by an
+// earlier run (crash, kill) is cleared. A key's default target is the key itself; target 0 means "no change", so it never undoes anything.
+// `desviados` lists keys that MAY be changed (a request without a reply counts), so a later "off" is always tried.
 final class Desvio {
     static let unico = Desvio()
     private let trava = NSLock()
@@ -312,20 +321,32 @@ final class Desvio {
     private var limpos: Set<String> = []               // `filaHID` only
     private var pressionados: [String: Set<Int>] = [:] // main only
 
-    private func pacote(_ cid: Int, ligar: Bool) -> [UInt8] { [UInt8(cid >> 8), UInt8(cid & 0xFF), ligar ? 0x03 : 0x02, 0, 0] } // bit0 divert, bit1 "change it"
+    // [control, flags, target]. Flags: bit0 divert, bit1 "apply the divert bit". Target = the key itself restores it.
+    private func pacote(_ cid: Int, desvio: Bool = false, alvo: Int? = nil) -> [UInt8] {
+        let a = alvo ?? cid
+        return [UInt8(cid >> 8), UInt8(cid & 0xFF), desvio ? 0x03 : 0x02, UInt8(a >> 8), UInt8(a & 0xFF)]
+    }
 
     func sincronizar() { // main thread: reads the settings, then does the slow device work off the main thread
-        let alvos = dispositivosAchados.filter { !$0.controles.isEmpty }.map { d -> (Dispositivo, Set<Int>, Set<Int>) in
+        let alvos = dispositivosAchados.filter { !$0.controles.isEmpty }.map { d -> (Dispositivo, [Int: [UInt8]], Set<Int>) in
             let reprog = Set(d.controles.filter { $0.reprogramavel }.map { $0.cid })
-            return (d, reprog.filter { acaoMapeada("c:\($0)") != nil }, reprog)
+            let validos = Set(d.controles.map { $0.cid }).subtracting(trocaDeHost)
+            var queridos: [Int: [UInt8]] = [:]
+            for cid in reprog {
+                guard let v = acaoMapeada("c:\(cid)") else { continue }
+                if v == "nada" { queridos[cid] = pacote(cid, desvio: true) }
+                else if let alvo = Int(v.dropFirst(3)), validos.contains(alvo) { queridos[cid] = pacote(cid, alvo: alvo) } // validated: a stale value is ignored
+            }
+            return (d, queridos, reprog)
         }
         filaHID.async { self.aplicar(alvos) }
     }
-    private func aplicar(_ alvos: [(Dispositivo, Set<Int>, Set<Int>)]) {
+    private func aplicar(_ alvos: [(Dispositivo, [Int: [UInt8]], Set<Int>)]) {
         for (d, queridos, reprog) in alvos {
             trava.lock(); let atuais = desviados[d.id] ?? []; var par = con[d.id]; trava.unlock()
             let primeira = !limpos.contains(d.id)
-            if queridos.isEmpty && atuais.isEmpty && !primeira { continue } // nothing mapped, nothing to undo
+            let ids = Set(queridos.keys)
+            if ids.isEmpty && atuais.isEmpty && !primeira { continue } // nothing mapped, nothing to undo
             if par == nil {
                 let id = d.id
                 guard let c = HIDPP(d.vid, d.pid, aoReceber: { [weak self] r in self?.receber(id, r) }), let i = c.indice(0x1B04) else { continue } // retry next refresh
@@ -335,13 +356,13 @@ final class Desvio {
             guard let (c, i) = par else { continue }
             var falhou = false
             if primeira { // clear what an earlier run may have left
-                for cid in reprog.subtracting(queridos) { if c.pedir(i, 3, pacote(cid, ligar: false)) == nil { falhou = true; break } }
+                for cid in reprog.subtracting(ids) { if c.pedir(i, 3, pacote(cid)) == nil { falhou = true; break } }
                 if !falhou { limpos.insert(d.id) }
             }
-            var depois = atuais.union(queridos) // marked before sending: a late reply must not hide a divert
+            var depois = atuais.union(ids) // marked before sending: a late reply must not hide a divert
             trava.lock(); desviados[d.id] = depois; trava.unlock()
-            if !falhou { for cid in queridos { if c.pedir(i, 3, pacote(cid, ligar: true)) == nil { falhou = true; break } } }
-            if !falhou { for cid in atuais.subtracting(queridos) { if c.pedir(i, 3, pacote(cid, ligar: false)) != nil { depois.remove(cid) } else { falhou = true; break } } }
+            if !falhou { for (_, p) in queridos { if c.pedir(i, 3, p) == nil { falhou = true; break } } }
+            if !falhou { for cid in atuais.subtracting(ids) { if c.pedir(i, 3, pacote(cid)) != nil { depois.remove(cid) } else { falhou = true; break } } }
             trava.lock()
             desviados[d.id] = depois.isEmpty ? nil : depois
             if falhou || depois.isEmpty { con[d.id] = nil; indices[d.id] = nil } // stale or idle: close it, reopen on the next refresh
@@ -363,7 +384,7 @@ final class Desvio {
     // Quit: ends every divert it may have started. Only sends, and never waits on the device queue: replies need the main run loop.
     func desligarTudo() {
         trava.lock(); let c = con, d = desviados; trava.unlock()
-        for (id, (h, i)) in c { for cid in d[id] ?? [] { h.pedir(i, 3, pacote(cid, ligar: false), esperar: false) } }
+        for (id, (h, i)) in c { for cid in d[id] ?? [] { h.pedir(i, 3, pacote(cid), esperar: false) } }
     }
 }
 
@@ -394,6 +415,7 @@ func atualizarLeitura() { filaHID.async { let s = lerTudo(); DispatchQueue.main.
 func nomeDaAcao(_ id: String) -> String {
     if id.hasPrefix("abrir:") { return t("Open: ") + (id.dropFirst(6) as Substring).split(separator: "/").last.map(String.init)! }
     if id.hasPrefix("url:") { return t("Page: ") + id.dropFirst(4) }
+    if id.hasPrefix("fn:"), let cid = Int(id.dropFirst(3)) { return nomeDaFuncao(cid) }
     return acoes[id]?.nome ?? id
 }
 
