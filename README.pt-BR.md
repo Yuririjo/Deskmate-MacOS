@@ -5,7 +5,7 @@
 App gratuito e de código aberto para a barra de menu do macOS que dá ajustes de verdade ao seu mouse:
 
 - **Remapeia botões** de qualquer mouse: botão do meio, laterais 4 e 5 e inclinação da roda para esquerda/direita. São 32 ações em categorias (navegação, produtividade, sistema, janelas, multimídia, zoom, cliques), entre elas voltar/avançar página, organizar janelas, teclas de mídia, atalhos e abrir apps, arquivos ou páginas web.
-- **Personalize as teclas do teclado** com o desenho do teclado inteiro: escolha uma tecla e uma ação (as mesmas 32 do mouse). As teclas modificadoras não podem ser mudadas.
+- **Personalize só as teclas de função**, e só as que o aparelho permite. Um teclado Logitech que declara as teclas reprogramáveis (HID++) mostra exatamente essas; qualquer outro teclado mostra F1 a F12 e as teclas de mídia. As mesmas 32 ações do mouse.
 - **Teclados Logitech por Bluetooth (HID++ 2.0):** nível de bateria e a chave das teclas do topo (mídia primeiro ou F1 a F12 primeiro). Testado em um modelo de teclado; outros aparelhos Logitech com HID++ podem funcionar.
 - **Bateria** na barra de menu, com aviso de carga baixa. Usa o nível que o macOS informa, ou um perfil para aparelhos que precisam dele.
 - **Níveis de DPI** para aparelhos que têm perfil.
@@ -65,7 +65,8 @@ Só preencha registros se souber o que fazem: escrever no registro errado muda a
 A detecção só lê o registro do sistema (HID, USB e telas). `Deskmate --list` mostra o que foi detectado.
 
 ## Limites
-- A troca de teclas vale para todo teclado ligado ao Mac, porque o macOS não diz qual teclado enviou a tecla. O desenho usa o layout ANSI.
+- Em teclados sem HID++, a troca das teclas de função vale para todo teclado ligado ao Mac, porque o macOS não diz qual teclado enviou a tecla. Teclas que o próprio teclado fixa (como o Easy-Switch) ficam em cinza.
+- Fones e outros aparelhos de áudio Bluetooth aparecem só como detectados: sem bateria nem controles.
 - Drivers só são informados, não instalados: o macOS não tem forma pública de achar o driver certo, então o Deskmate mostra o que está ligado e leva a uma busca na web, que só abre quando você clica.
 - Telas, câmeras e teclados são reconhecidos, mas não controlados: seus protocolos (DDC/CI, UVC e outros) não estão implementados.
 - O remapeamento é global, não por aparelho.

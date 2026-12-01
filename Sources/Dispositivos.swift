@@ -1,6 +1,7 @@
 import Cocoa
 import IOKit
 import IOKit.hid
+import CoreAudio
 
 // Detection of devices from any brand (mouse, keyboard, camera, monitor, audio and others) and profiles you can edit in profiles.json.
 // Detection only READS the system registry (IOKit and the display list): it never opens or writes to a device.
@@ -88,6 +89,9 @@ let suporteFabricante: [Int: (nome: String, url: String)] = [
     0x0FD9: ("Elgato", "https://help.elgato.com"), 0x056A: ("Wacom", "https://www.wacom.com/support"),
 ]
 
+// A function key the keyboard itself declares (HID++ feature 0x1B04). Only some can be reprogrammed.
+struct Controle: Equatable { let cid: Int; let posicao: Int; let reprogramavel: Bool }
+
 struct Dispositivo: Identifiable, Equatable {
     let id: String
     var nome: String
@@ -101,9 +105,10 @@ struct Dispositivo: Identifiable, Equatable {
     var fabricante: String?  // maker name reported by the device, when it does
     var driver: InfoDriver?  // driver macOS bound to the device, when the registry says so
     var hidpp = false        // exposes the Logitech HID++ channel (vendor page 0xFF43)
+    var controles: [Controle] = [] // function keys declared by the device, when it says so
     var controlavel: Bool { perfil?.controlavel ?? false }  // has a profile with registers: battery and/or DPI
     var gerenciavel: Bool { controlavel || tipo == .mouse || tipo == .teclado } // mice get button remapping and keyboards get key remapping
-    var codigo: String { String(format: "%04X:%04X", vid, pid) }
+    var codigo: String { vid == 0 && pid == 0 ? "" : String(format: "%04X:%04X", vid, pid) }
     var marca: (nome: String, url: String)? { suporteFabricante[vid] }
     var nomeFabricante: String? { let f = fabricante?.trimmingCharacters(in: .whitespaces); return (f?.isEmpty == false ? f : nil) ?? marca?.nome }
     // Web search for the driver or vendor software. Uses only maker and model, never a serial number.
@@ -182,6 +187,28 @@ private func driverDoServico(_ entry: io_registry_entry_t) -> InfoDriver? {
     return achados.first { $0.origem == .terceiros } ?? achados.first
 }
 
+// Bluetooth audio devices (headsets, speakers). They are neither HID nor USB, so CoreAudio is the one place macOS lists them.
+private func audioBluetooth() -> [String] {
+    let sistema = AudioObjectID(kAudioObjectSystemObject)
+    var a = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    var tam: UInt32 = 0
+    guard AudioObjectGetPropertyDataSize(sistema, &a, 0, nil, &tam) == noErr else { return [] }
+    var ids = [AudioObjectID](repeating: 0, count: Int(tam) / MemoryLayout<AudioObjectID>.size)
+    guard AudioObjectGetPropertyData(sistema, &a, 0, nil, &tam, &ids) == noErr else { return [] }
+    var nomes: [String] = []
+    for id in ids {
+        var t = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyTransportType, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var tipo: UInt32 = 0, ts = UInt32(MemoryLayout<UInt32>.size)
+        guard AudioObjectGetPropertyData(id, &t, 0, nil, &ts, &tipo) == noErr,
+              tipo == kAudioDeviceTransportTypeBluetooth || tipo == kAudioDeviceTransportTypeBluetoothLE else { continue }
+        var n = AudioObjectPropertyAddress(mSelector: kAudioObjectPropertyName, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var nome: CFString?, ns = UInt32(MemoryLayout<CFString?>.size)
+        guard AudioObjectGetPropertyData(id, &n, 0, nil, &ns, &nome) == noErr, let s = nome as String?, !nomes.contains(s) else { continue }
+        nomes.append(s) // input and output of one headset share the name
+    }
+    return nomes
+}
+
 // Scans HID, USB and displays, any brand. Safe: only reads the system registry.
 func detectarDispositivos() -> [Dispositivo] {
     var achados: [String: Dispositivo] = [:]
@@ -230,6 +257,9 @@ func detectarDispositivos() -> [Dispositivo] {
         achados["monitor:\(n)"] = Dispositivo(id: "monitor:\(n)", nome: tela.localizedName, tipo: .monitor, vid: vid, pid: modelo,
                                               conexao: t("Video"), detalhe: "\(largura) × \(altura)", perfil: Perfis.perfil(vid: vid, pid: modelo), bateriaSistema: nil)
     }
+    for nome in audioBluetooth() {
+        achados["audio:\(nome)"] = Dispositivo(id: "audio:\(nome)", nome: nome, tipo: .audio, vid: 0, pid: 0, conexao: "Bluetooth", detalhe: "Audio", perfil: nil, bateriaSistema: nil)
+    }
     let ordemTipo: [TipoDispositivo] = [.mouse, .teclado, .monitor, .camera, .audio, .outro]
     return achados.values.sorted { a, b in
         (ordemTipo.firstIndex(of: a.tipo) ?? 9, a.nome) < (ordemTipo.firstIndex(of: b.tipo) ?? 9, b.nome)
@@ -241,12 +271,13 @@ struct Snapshot { var dispositivos: [Dispositivo]; var leituras: [String: Leitur
 
 // Detects and reads battery and DPI. Profile first; with no profile, uses the battery macOS reports. Run off the main queue.
 func lerTudo() -> Snapshot {
-    let ds = detectarDispositivos()
+    var ds = detectarDispositivos()
     var l: [String: Leitura] = [:]
     var midia: [String: Bool] = [:]
-    for d in ds {
+    for i in ds.indices {
+        let d = ds[i]
         var r: Leitura = (d.bateriaSistema, nil)
-        if d.hidpp, let h = lerHIDPP(d.vid, d.pid) { r.bateria = h.bateria ?? r.bateria; midia[d.id] = h.midiaPrimeiro }
+        if d.hidpp, let h = lerHIDPP(d.vid, d.pid) { r.bateria = h.bateria ?? r.bateria; ds[i].controles = h.controles; if let m = h.midiaPrimeiro { midia[d.id] = m } }
         if d.controlavel, let p = d.perfil {
             if let reg = p.bateriaN { r.bateria = lerRegistro(p.vidN, p.pidN, reg).map { Int($0[2]) } ?? r.bateria }
             if let reg = p.dpiLeituraN { r.nivel = lerRegistro(p.vidN, p.pidN, reg).map { Int($0[2]) } }

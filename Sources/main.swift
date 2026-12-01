@@ -80,7 +80,17 @@ let marcaPropria: Int64 = 0x444D
 var engolidas = Set<Int64>() // key codes whose keyDown we swallowed
 var tapAtivo: CFMachPort?
 // Action for a key ("k:<keycode>" or "m:<media type>"), or nil when it keeps its default behavior.
-func acaoMapeada(_ chave: String) -> String? { config[chave].flatMap { $0 == "padrao" ? nil : $0 } }
+// Only function keys (and media keys) can be remapped, never letters or numbers: a stale entry for another key is ignored.
+let codigosDeFuncao = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111] // F1 to F12
+func acaoMapeada(_ chave: String) -> String? {
+    if chave.hasPrefix("k:"), !codigosDeFuncao.contains(Int(chave.dropFirst(2)) ?? -1) { return nil }
+    return config[chave].flatMap { $0 == "padrao" ? nil : $0 }
+}
+// Pressed control ids of a HID++ "diverted buttons" notification (feature index `idx`, event 0), or nil for any other report.
+func cidsPressionados(_ r: [UInt8], idx: UInt8) -> Set<Int>? {
+    guard r.count >= 12, r[2] == idx, r[3] == 0x00 else { return nil }
+    return Set(stride(from: 4, to: 12, by: 2).map { Int(r[$0]) << 8 | Int(r[$0 + 1]) }.filter { $0 != 0 })
+}
 
 func teclaMidia(_ k: Int32) {
     for down in [true, false] {
@@ -162,7 +172,7 @@ let callback: CGEventTapCallBack = { _, tipo, evento, _ in
     if tipo == .keyDown || tipo == .keyUp {
         let codigo = evento.getIntegerValueField(.keyboardEventKeycode), chave = "k:\(codigo)"
         if tipo == .keyUp { return engolidas.remove(codigo) != nil ? nil : Unmanaged.passUnretained(evento) } // only end what we started
-        if evento.getIntegerValueField(.keyboardEventAutorepeat) == 0 { destacar(chave) } // lights the key in the window, mapped or not
+        if codigosDeFuncao.contains(Int(codigo)), evento.getIntegerValueField(.keyboardEventAutorepeat) == 0 { destacar(chave) } // lights the key in the window, mapped or not
         // Never take a key held with Command, Control or Option: it would break shortcuts such as Cmd+Q.
         guard let id = acaoMapeada(chave), evento.flags.intersection([.maskCommand, .maskControl, .maskAlternate]).isEmpty else {
             return Unmanaged.passUnretained(evento)
@@ -196,43 +206,63 @@ let callback: CGEventTapCallBack = { _, tipo, evento, _ in
 }
 
 // Logitech HID++ 2.0 over Bluetooth: long report 0x11, device index 0xFF. Each request gets a reply with the same feature index.
-// Always call off the main queue: it waits for replies on the current run loop (up to 1.5 s each).
+// Replies arrive on the main run loop. Off the main thread, `pedir` waits on a semaphore (up to 1.5 s); on the main thread it spins the run loop.
 final class HIDPP {
+    // The IOKit callback gets this box, not the object, so a callback in flight after `deinit` finds nothing instead of freed memory.
+    private final class Caixa { weak var h: HIDPP? }
     private let gerente = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
     private let d: IOHIDDevice
     private let buf = UnsafeMutablePointer<UInt8>.allocate(capacity: 64)
-    fileprivate var respostas: [[UInt8]] = []
-    init?(_ vid: Int, _ pid: Int) {
+    private let caixa = Unmanaged.passRetained(Caixa())
+    private let trava = NSLock()
+    private let sinal = DispatchSemaphore(value: 0)
+    private var respostas: [[UInt8]] = []
+    var aoReceber: (([UInt8]) -> Void)? // every report, including notifications (runs on the main thread); set before the first report
+    init?(_ vid: Int, _ pid: Int, aoReceber: (([UInt8]) -> Void)? = nil) {
         IOHIDManagerSetDeviceMatching(gerente, [kIOHIDVendorIDKey: vid, kIOHIDProductIDKey: pid] as CFDictionary)
-        guard let dev = (IOHIDManagerCopyDevices(gerente) as? Set<IOHIDDevice>)?.first else { return nil }
+        guard let dev = (IOHIDManagerCopyDevices(gerente) as? Set<IOHIDDevice>)?.first else { caixa.release(); buf.deallocate(); return nil }
         let r = IOHIDDeviceOpen(dev, IOOptionBits(kIOHIDOptionsTypeNone))
         if r != kIOReturnSuccess {
             // keyboards need the Input Monitoring permission: ask once
             if r == kIOReturnNotPermitted, IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) == kIOHIDAccessTypeUnknown { IOHIDRequestAccess(kIOHIDRequestTypeListenEvent) }
+            caixa.release(); buf.deallocate()
             return nil
         }
         d = dev
+        self.aoReceber = aoReceber
+        caixa.takeUnretainedValue().h = self
         IOHIDDeviceRegisterInputReportCallback(d, buf, 64, { ctx, _, _, _, id, rep, len in
-            guard let ctx, id == 0x11 else { return }
-            Unmanaged<HIDPP>.fromOpaque(ctx).takeUnretainedValue().respostas.append(Array(UnsafeBufferPointer(start: rep, count: len)))
-        }, Unmanaged.passUnretained(self).toOpaque())
-        IOHIDDeviceScheduleWithRunLoop(d, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
+            guard let ctx, id == 0x11, let h = Unmanaged<Caixa>.fromOpaque(ctx).takeUnretainedValue().h else { return }
+            let quadro = Array(UnsafeBufferPointer(start: rep, count: len))
+            h.trava.lock(); h.respostas.append(quadro); if h.respostas.count > 32 { h.respostas.removeFirst() }; h.trava.unlock()
+            h.sinal.signal()
+            h.aoReceber?(quadro)
+        }, caixa.toOpaque())
+        IOHIDDeviceScheduleWithRunLoop(d, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
     }
     deinit {
-        IOHIDDeviceUnscheduleFromRunLoop(d, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
+        IOHIDDeviceRegisterInputReportCallback(d, buf, 64, nil, nil)
+        IOHIDDeviceUnscheduleFromRunLoop(d, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
         IOHIDDeviceClose(d, IOOptionBits(kIOHIDOptionsTypeNone))
-        buf.deallocate()
+        let (c, b) = (caixa, buf)
+        DispatchQueue.main.async { c.release(); b.deallocate() } // callbacks already queued run on the main thread: free after them
     }
-    // Request on a feature index and function. Returns the reply report, or nil on error or silence.
-    func pedir(_ idx: UInt8, _ fn: UInt8, _ p: [UInt8] = []) -> [UInt8]? {
-        respostas = []
+    // A reply to this request: same feature index and our software id, or an error frame [.., 0xFF, feature index, ..] for it.
+    private func achar(_ idx: UInt8) -> [UInt8]? {
+        trava.lock(); defer { trava.unlock() }
+        return respostas.first { $0.count >= 7 && (($0[2] == idx && ($0[3] & 0x0F) == 0x07) || ($0[2] == 0xFF && $0[3] == idx)) }
+    }
+    // Request on a feature index and function. Returns the reply report, or nil on error or silence. esperar: false sends and returns nil.
+    @discardableResult
+    func pedir(_ idx: UInt8, _ fn: UInt8, _ p: [UInt8] = [], esperar: Bool = true) -> [UInt8]? {
+        trava.lock(); respostas = []; trava.unlock()
         var req = [UInt8](repeating: 0, count: 20); req[0] = 0x11; req[1] = 0xFF; req[2] = idx; req[3] = (fn << 4) | 0x07
         for (i, b) in p.prefix(16).enumerated() { req[4 + i] = b }
-        guard IOHIDDeviceSetReport(d, kIOHIDReportTypeOutput, 0x11, req, 20) == kIOReturnSuccess else { return nil }
+        guard IOHIDDeviceSetReport(d, kIOHIDReportTypeOutput, 0x11, req, 20) == kIOReturnSuccess, esperar else { return nil }
         let fim = Date().addingTimeInterval(1.5)
         while Date() < fim {
-            CFRunLoopRunInMode(.defaultMode, 0.05, false)
-            if let r = respostas.first(where: { $0.count >= 7 && (($0[2] == idx && ($0[3] & 0x0F) == 0x07) || $0[2] == 0xFF) }) { return r[2] == 0xFF ? nil : r }
+            if Thread.isMainThread { CFRunLoopRunInMode(.defaultMode, 0.05, false) } else { _ = sinal.wait(timeout: .now() + 0.05) }
+            if let r = achar(idx) { return r[2] == 0xFF ? nil : r }
         }
         return nil
     }
@@ -240,19 +270,100 @@ final class HIDPP {
     func indice(_ feature: Int) -> UInt8? { pedir(0, 0, [UInt8(feature >> 8), UInt8(feature & 0xFF)]).flatMap { $0[4] == 0 ? nil : $0[4] } }
 }
 
-// Battery (feature 0x1004) and top-row switch (0x40A3: the value is the second byte of the reply, 1 = media keys first). Reads only.
-func lerHIDPP(_ vid: Int, _ pid: Int) -> (bateria: Int?, midiaPrimeiro: Bool?)? {
+// Controls rarely change, so they are read once per device and kept (only touched from `filaHID` or `--list`).
+var controlesLidos: [String: [Controle]] = [:]
+// Battery (feature 0x1004), top-row switch (0x40A3: the value is the second byte of the reply, 1 = media keys first) and the function keys
+// the device declares (0x1B04, flags1: bit1 function key, bit4 reprogrammable, bit5 divertable). Reads only.
+func lerHIDPP(_ vid: Int, _ pid: Int) -> (bateria: Int?, midiaPrimeiro: Bool?, controles: [Controle])? {
     guard let c = HIDPP(vid, pid) else { return nil }
     let bat = c.indice(0x1004).flatMap { c.pedir($0, 1) }.map { Int($0[4]) }.flatMap { (0...100).contains($0) ? $0 : nil }
     let fn = c.indice(0x40A3).flatMap { c.pedir($0, 0) }.map { $0[5] == 1 }
-    return (bat, fn)
+    let chave = "\(vid):\(pid)"
+    var ctrls = controlesLidos[chave] ?? []
+    if ctrls.isEmpty, let r = c.indice(0x1B04), let n = c.pedir(r, 0).map({ Int($0[4]) }) {
+        var completo = true
+        for i in 0..<min(n, 32) {
+            guard let v = c.pedir(r, 1, [UInt8(i)]), v.count >= 13 else { completo = false; continue }
+            if v[8] & 0x02 != 0 { ctrls.append(Controle(cid: Int(v[4]) << 8 | Int(v[5]), posicao: Int(v[9]), reprogramavel: v[8] & 0x30 == 0x30)) }
+        }
+        if completo { controlesLidos[chave] = ctrls } // a read with a failed step is not kept: the next refresh tries again
+    }
+    return (bat, fn, ctrls.sorted { $0.posicao < $1.posicao })
 }
-// Writes the top-row switch with a read-back. If the keyboard does not confirm, nothing else is changed.
+// Writes the top-row switch. The keyboard keeps it, so it works on any Mac the keyboard connects to.
 func definirTeclasDoTopo(_ d: Dispositivo, midiaPrimeiro valor: Bool) {
     filaHID.async {
-        if let c = HIDPP(d.vid, d.pid), let i = c.indice(0x40A3) { _ = c.pedir(i, 1, [0x00, valor ? 1 : 0]) }
+        if let c = HIDPP(d.vid, d.pid), let i = c.indice(0x40A3) { c.pedir(i, 1, [0x00, valor ? 1 : 0]) }
         let s = lerTudo()
         DispatchQueue.main.async { aplicar(s) }
+    }
+}
+
+// Function-key remapping the way the maker's software does it: the keyboard "diverts" a reprogrammable key to us (HID++ 0x1B04, set reporting),
+// sends its presses as notifications, and we run the action. Only mapped keys are diverted. The divert is temporary and a reconnect drops it,
+// so every refresh sends it again. The first time a keyboard is seen, any divert left by an earlier run (crash, kill) is cleared.
+// `desviados` lists keys that MAY be diverted (a request without a reply counts), so a later "off" is always tried.
+final class Desvio {
+    static let unico = Desvio()
+    private let trava = NSLock()
+    private var con: [String: (HIDPP, UInt8)] = [:]    // under `trava`
+    private var desviados: [String: Set<Int>] = [:]    // under `trava`
+    private var indices: [String: UInt8] = [:]         // under `trava`: feature index of 0x1B04 per device
+    private var limpos: Set<String> = []               // `filaHID` only
+    private var pressionados: [String: Set<Int>] = [:] // main only
+
+    private func pacote(_ cid: Int, ligar: Bool) -> [UInt8] { [UInt8(cid >> 8), UInt8(cid & 0xFF), ligar ? 0x03 : 0x02, 0, 0] } // bit0 divert, bit1 "change it"
+
+    func sincronizar() { // main thread: reads the settings, then does the slow device work off the main thread
+        let alvos = dispositivosAchados.filter { !$0.controles.isEmpty }.map { d -> (Dispositivo, Set<Int>, Set<Int>) in
+            let reprog = Set(d.controles.filter { $0.reprogramavel }.map { $0.cid })
+            return (d, reprog.filter { acaoMapeada("c:\($0)") != nil }, reprog)
+        }
+        filaHID.async { self.aplicar(alvos) }
+    }
+    private func aplicar(_ alvos: [(Dispositivo, Set<Int>, Set<Int>)]) {
+        for (d, queridos, reprog) in alvos {
+            trava.lock(); let atuais = desviados[d.id] ?? []; var par = con[d.id]; trava.unlock()
+            let primeira = !limpos.contains(d.id)
+            if queridos.isEmpty && atuais.isEmpty && !primeira { continue } // nothing mapped, nothing to undo
+            if par == nil {
+                let id = d.id
+                guard let c = HIDPP(d.vid, d.pid, aoReceber: { [weak self] r in self?.receber(id, r) }), let i = c.indice(0x1B04) else { continue } // retry next refresh
+                par = (c, i)
+                trava.lock(); con[d.id] = par; indices[d.id] = i; trava.unlock()
+            }
+            guard let (c, i) = par else { continue }
+            var falhou = false
+            if primeira { // clear what an earlier run may have left
+                for cid in reprog.subtracting(queridos) { if c.pedir(i, 3, pacote(cid, ligar: false)) == nil { falhou = true; break } }
+                if !falhou { limpos.insert(d.id) }
+            }
+            var depois = atuais.union(queridos) // marked before sending: a late reply must not hide a divert
+            trava.lock(); desviados[d.id] = depois; trava.unlock()
+            if !falhou { for cid in queridos { if c.pedir(i, 3, pacote(cid, ligar: true)) == nil { falhou = true; break } } }
+            if !falhou { for cid in atuais.subtracting(queridos) { if c.pedir(i, 3, pacote(cid, ligar: false)) != nil { depois.remove(cid) } else { falhou = true; break } } }
+            trava.lock()
+            desviados[d.id] = depois.isEmpty ? nil : depois
+            if falhou || depois.isEmpty { con[d.id] = nil; indices[d.id] = nil } // stale or idle: close it, reopen on the next refresh
+            trava.unlock()
+            if falhou || depois.isEmpty { let id = d.id; DispatchQueue.main.async { self.pressionados[id] = nil } }
+        }
+    }
+    private func receber(_ id: String, _ r: [UInt8]) { // main thread
+        trava.lock(); let idx = indices[id]; trava.unlock()
+        guard let idx, let agora = cidsPressionados(r, idx: idx) else { return }
+        let novos = agora.subtracting(pressionados[id] ?? [])
+        pressionados[id] = agora
+        for cid in novos {
+            let chave = "c:\(cid)"
+            destacar(chave)
+            if let a = acaoMapeada(chave), a != "nada" { disparar(a) }
+        }
+    }
+    // Quit: ends every divert it may have started. Only sends, and never waits on the device queue: replies need the main run loop.
+    func desligarTudo() {
+        trava.lock(); let c = con, d = desviados; trava.unlock()
+        for (id, (h, i)) in c { for cid in d[id] ?? [] { h.pedir(i, 3, pacote(cid, ligar: false), esperar: false) } }
     }
 }
 
@@ -277,7 +388,7 @@ func lerRegistro(_ vid: Int, _ pid: Int, _ id: UInt8, dado: UInt8 = 0) -> [UInt8
 
 // The UI only reads the cache (dispositivosAchados and leituras); the real read runs on its own queue.
 let filaHID = DispatchQueue(label: "deskmate.hid")
-func aplicar(_ s: Snapshot) { dispositivosAchados = s.dispositivos; leituras = s.leituras; midiaPrimeiro = s.midiaPrimeiro; verificarBateria(); mudou() }
+func aplicar(_ s: Snapshot) { dispositivosAchados = s.dispositivos; leituras = s.leituras; midiaPrimeiro = s.midiaPrimeiro; verificarBateria(); mudou(); Desvio.unico.sincronizar() }
 func atualizarLeitura() { filaHID.async { let s = lerTudo(); DispatchQueue.main.async { aplicar(s) } } }
 
 func nomeDaAcao(_ id: String) -> String {
@@ -304,8 +415,8 @@ func definirAvisoBateria(_ ligado: Bool) {
 func definirMostrarBateria(_ ligado: Bool) { config["mostrarBateria"] = ligado ? "1" : "0"; salvar(); mudou() }
 
 // Actions shared by the menu and the settings window.
-func definirAcao(_ chave: String, _ id: String) { config[chave] = id; salvar(); mudou() }
-func restaurarTudo() { for chave in Array(config.keys) where chave.hasPrefix("k:") || chave.hasPrefix("m:") { config[chave] = "padrao" }; for (chave, _) in botoes { config[chave] = "padrao" }; salvar(); mudou() }
+func definirAcao(_ chave: String, _ id: String) { config[chave] = id; salvar(); mudou(); Desvio.unico.sincronizar() }
+func restaurarTudo() { for chave in Array(config.keys) where chave.hasPrefix("k:") || chave.hasPrefix("m:") || chave.hasPrefix("c:") { config[chave] = "padrao" }; for (chave, _) in botoes { config[chave] = "padrao" }; salvar(); mudou(); Desvio.unico.sincronizar() }
 // Writes the DPI level to the register defined by the device profile. Only accepts levels listed in the profile.
 func definirNivelDPI(_ n: Int, _ d: Dispositivo? = nil) {
     guard let p = (d ?? dispositivoPrincipal)?.perfil, let escrita = p.dpiEscritaN, p.niveis.contains(where: { $0.0 == n }) else { return }
@@ -364,6 +475,7 @@ final class Delegado: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var menuAberto = false
     var reconstruirDepois = false
 
+    func applicationWillTerminate(_ n: Notification) { Desvio.unico.desligarTudo() }
     func applicationDidFinishLaunching(_ n: Notification) {
         Perfis.carregar()
         montarMenuPrincipal()
@@ -522,10 +634,14 @@ if let i = CommandLine.arguments.firstIndex(of: "--render"), i + 1 < CommandLine
 }
 if CommandLine.arguments.contains("--list") { // read-only: only reads the system registry
     Perfis.carregar()
-    for d in detectarDispositivos() { print("\(d.codigo)  \(d.tipo.rawValue)  \(d.nome)  [\(d.conexao)]  buttons=\(d.gerenciavel) profile=\(d.controlavel) battery=\(d.bateriaSistema.map(String.init) ?? "-") maker=\(d.nomeFabricante ?? "-") driver=\(d.driver.map { "\($0.bundle) (\($0.origem))" } ?? "-")" + (d.hidpp ? " hidpp=\(lerHIDPP(d.vid, d.pid).map { "battery=\($0.bateria.map(String.init) ?? "-") mediaFirst=\($0.midiaPrimeiro.map { String($0) } ?? "-")" } ?? "no access")" : "")) }
+    for d in detectarDispositivos() { print("\(d.codigo)  \(d.tipo.rawValue)  \(d.nome)  [\(d.conexao)]  buttons=\(d.gerenciavel) profile=\(d.controlavel) battery=\(d.bateriaSistema.map(String.init) ?? "-") maker=\(d.nomeFabricante ?? "-") driver=\(d.driver.map { "\($0.bundle) (\($0.origem))" } ?? "-")" + (d.hidpp ? " hidpp=\(lerHIDPP(d.vid, d.pid).map { "battery=\($0.bateria.map(String.init) ?? "-") mediaFirst=\($0.midiaPrimeiro.map { String($0) } ?? "-") keys=[\($0.controles.map { "F\($0.posicao)\($0.reprogramavel ? "" : "(fixed)")" }.joined(separator: " "))]" } ?? "no access")" : "")) }
     exit(0)
 }
 registrarFontes()
+signal(SIGTERM, SIG_IGN) // quit through the normal path so every divert is undone
+let fonteTerm = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+fonteTerm.setEventHandler { NSApp.terminate(nil) }
+fonteTerm.resume()
 print("started; Accessibility granted: \(AXIsProcessTrusted())")
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
