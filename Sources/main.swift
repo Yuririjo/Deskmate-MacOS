@@ -87,7 +87,7 @@ func acaoMapeada(_ chave: String) -> String? {
     if chave.hasPrefix("c:"), let v = config[chave], v != "nada", !v.hasPrefix("fn:") { return nil } // a device control only takes device functions
     return config[chave].flatMap { $0 == "padrao" ? nil : $0 }
 }
-// Functions a Logitech keyboard can give to a key (HID++ control ids), named by what they do. Easy-Switch keys are left out on purpose:
+// Functions a keyboard can give to a key (control ids), named by what they do. Easy-Switch keys are left out on purpose:
 // they would move the keyboard away from this Mac. A control not listed here shows as "Function 0x....".
 let funcoesDoAparelho: [Int: String] = [
     0x0A: "Calculator", 0x0E: "Mail", 0x3E: "Search", 0x53: "Back button", 0x56: "Forward button", 0x6E: "Show desktop", 0xAE: "Show desktop",
@@ -97,7 +97,7 @@ let funcoesDoAparelho: [Int: String] = [
     0x10A: "Screen capture", 0x117: "Delete", 0x118: "Home", 0x11C: "Mute microphone", 0x141: "Play / pause", 0x1A9: "Cut", 0x1AA: "Copy", 0x1AB: "Paste"]
 let trocaDeHost: Set<Int> = [0xD1, 0xD2, 0xD3]
 func nomeDaFuncao(_ cid: Int) -> String { funcoesDoAparelho[cid].map { t($0) } ?? tf("Function %@", String(format: "0x%04X", cid)) }
-// Pressed control ids of a HID++ "diverted buttons" notification (feature index `idx`, event 0), or nil for any other report.
+// Pressed control ids of a "diverted buttons" notification (feature index `idx`, event 0), or nil for any other report.
 func cidsPressionados(_ r: [UInt8], idx: UInt8) -> Set<Int>? {
     guard r.count >= 12, r[2] == idx, r[3] == 0x00 else { return nil }
     return Set(stride(from: 4, to: 12, by: 2).map { Int(r[$0]) << 8 | Int(r[$0 + 1]) }.filter { $0 != 0 })
@@ -216,7 +216,7 @@ let callback: CGEventTapCallBack = { _, tipo, evento, _ in
     return nil // swallow the original click (down and up)
 }
 
-// Logitech HID++ 2.0 over Bluetooth: long report 0x11, device index 0xFF. Each request gets a reply with the same feature index.
+// Vendor control channel over Bluetooth, for devices that speak it (Logitech and compatible keyboards; other brands, such as Dell, are read through the standard interfaces): long report 0x11, device index 0xFF. Each request gets a reply with the same feature index.
 // Replies arrive on the main run loop. Off the main thread, `pedir` waits on a semaphore (up to 1.5 s); on the main thread it spins the run loop.
 final class HIDPP {
     // The IOKit callback gets this box, not the object, so a callback in flight after `deinit` finds nothing instead of freed memory.
@@ -328,7 +328,7 @@ func definirTeclasDoTopo(_ d: Dispositivo, midiaPrimeiro valor: Bool) {
     }
 }
 
-// Function-key remapping, with HID++ 0x1B04 "set reporting":
+// Function-key remapping with the "set reporting" request (feature 0x1B04):
 // - a key set to a device function (`fn:<cid>`) gets that function as its target: the keyboard itself does the work, we are not in the loop;
 // - a key set to "nada" is diverted to us and we ignore its presses.
 // Both are temporary (a reconnect drops them), so every refresh sends them again. The first time a keyboard is seen, anything left by an

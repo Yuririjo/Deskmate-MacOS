@@ -81,7 +81,7 @@ struct InfoDriver: Equatable { var bundle: String; var classe: String; var orige
 // "com.apple.*" drivers ship with macOS; anything else was installed by someone.
 func classificarDriver(bundle: String) -> OrigemDriver { bundle.isEmpty ? .nenhum : bundle.hasPrefix("com.apple.") ? .sistema : .terceiros }
 
-// shortcut: a small hand-made table (USB vendor id -> maker). Links may go stale; extend it as needed.
+// Any brand works through the standard interfaces; this small table only adds a display name per USB vendor id (Dell, Logitech, Razer and others). Add more as needed.
 // Display vendor numbers are EDID ids, so only a few match (the ones that happen to equal the USB id).
 let suporteFabricante: [Int: (nome: String, url: String)] = [
     0x046D: ("Logitech", "https://support.logi.com"), 0x1532: ("Razer", "https://support.razer.com"),
@@ -96,7 +96,7 @@ let suporteFabricante: [Int: (nome: String, url: String)] = [
     0x0FD9: ("Elgato", "https://help.elgato.com"), 0x056A: ("Wacom", "https://www.wacom.com/support"),
 ]
 
-// A function key the keyboard itself declares (HID++ feature 0x1B04). Only some can be reprogrammed.
+// A function key the keyboard itself declares (control id). Only some can be reprogrammed.
 struct Controle: Equatable { let cid: Int; let posicao: Int; let reprogramavel: Bool }
 
 struct Dispositivo: Identifiable, Equatable {
@@ -111,8 +111,8 @@ struct Dispositivo: Identifiable, Equatable {
     var bateriaSistema: Int? // battery reported by macOS itself, when the device exposes it
     var fabricante: String?  // maker name reported by the device, when it does
     var driver: InfoDriver?  // driver macOS bound to the device, when the registry says so
-    var hidpp = false        // exposes the Logitech HID++ channel (vendor page 0xFF43)
-    var recursos: [Int] = [] // HID++ feature ids the device declares
+    var hidpp = false        // exposes a vendor control channel (page 0xFF43) for battery and key reading
+    var recursos: [Int] = [] // feature ids the device declares on that channel
     var controles: [Controle] = [] // function keys declared by the device, when it says so
     var controlavel: Bool { perfil?.controlavel ?? false }  // has a profile with registers: battery and/or DPI
     var gerenciavel: Bool { controlavel || tipo == .mouse || tipo == .teclado } // mice get button remapping and keyboards get key remapping
@@ -309,7 +309,7 @@ func lerTudo() -> Snapshot {
 
 var dispositivosAchados: [Dispositivo] = []
 var leituras: [String: Leitura] = [:]
-var midiaPrimeiro: [String: Bool] = [:] // keyboards with the HID++ top-row switch: true = media keys first
+var midiaPrimeiro: [String: Bool] = [:] // keyboards with the top-row switch: true = media keys first
 // Menu bar device: the first with a profile; otherwise the first that reports a battery.
 var dispositivoPrincipal: Dispositivo? {
     dispositivosAchados.first(where: { $0.controlavel }) ?? dispositivosAchados.first(where: { leituras[$0.id]?.bateria != nil })

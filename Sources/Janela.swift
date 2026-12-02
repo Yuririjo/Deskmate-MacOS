@@ -406,7 +406,7 @@ struct Ajustes: View {
         return d.controles.filter { "c:\($0.cid)" != chave && !trocaDeHost.contains($0.cid) }.map { (id: "fn:\($0.cid)", nome: nomeDaFuncao($0.cid)) }.filter { vistos.insert($0.nome).inserted }
     }
 
-    // `funcoes` (keyboard with HID++): the menu lists only those. `soMidia` (other keyboards): the menu lists only the media actions.
+    // `funcoes` (keyboard that declares its keys): the menu lists only those. `soMidia` (other keyboards): the menu lists only the media actions.
     private func linha(_ chave: String, _ titulo: String, funcoes: [(id: String, nome: String)]? = nil, soMidia: Bool = false) -> some View {
         let atual = e.ajustes[chave] ?? "padrao"
         let aceso = pressionado == chave
@@ -592,7 +592,7 @@ struct Ajustes: View {
 // MARK: Function-key drawing
 
 struct Tecla: Identifiable {
-    let id: String          // "c:<control id>" (HID++), "k:<keycode>" or "m:<media type>"
+    let id: String          // "c:<control id>" (declared key), "k:<keycode>" or "m:<media type>"
     let rotulo: String
     var largura = 1.25      // in key units
     var icone: String? = nil
@@ -606,7 +606,7 @@ let teclasDeMidia: [Tecla] = [
     Tecla(id: "m:17", rotulo: acoes["proxima"]!.nome, largura: 1.875, icone: "forward.fill"), Tecla(id: "m:7", rotulo: acoes["mudo"]!.nome, largura: 1.875, icone: "speaker.slash.fill"),
     Tecla(id: "m:1", rotulo: acoes["volMenos"]!.nome, largura: 1.875, icone: "speaker.wave.1.fill"), Tecla(id: "m:0", rotulo: acoes["volMais"]!.nome, largura: 1.875, icone: "speaker.wave.3.fill"),
 ]
-// What the device lets you change. A keyboard that declares its function keys (HID++) decides which ones are editable;
+// What the device lets you change. A keyboard that declares its function keys decides which ones are editable;
 // any other keyboard gets F1 to F12 plus the media keys.
 func linhasDeTeclas(_ d: Dispositivo, _ forma: FormaTeclado, _ padrao: PadraoTeclado) -> [[Tecla]] {
     let editaveis: [Int: Tecla] = d.controles.isEmpty
