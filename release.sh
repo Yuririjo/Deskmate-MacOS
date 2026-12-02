@@ -28,10 +28,16 @@ cat > $APP/Contents/Info.plist <<P
 <key>CFBundleVersion</key><string>$VERSAO</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>
+<key>NSBluetoothAlwaysUsageDescription</key><string>Deskmate shows the name and battery of your Bluetooth devices, such as headsets.</string>
 <key>NSHumanReadableCopyright</key><string>Independent, unofficial app. Not affiliated with any hardware maker.</string>
 </dict></plist>
 P
-codesign --force --options runtime --timestamp --sign "$ID" $APP
+cat > dist/ent.plist <<E
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>com.apple.security.device.bluetooth</key><true/></dict></plist>
+E
+codesign --force --options runtime --timestamp --entitlements dist/ent.plist --sign "$ID" $APP; rm dist/ent.plist
 codesign --verify --strict --verbose=2 $APP
 # DMG with a shortcut to /Applications
 mkdir -p dist/dmg && cp -R $APP dist/dmg/ && ln -s /Applications dist/dmg/Applications

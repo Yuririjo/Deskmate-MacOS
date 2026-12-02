@@ -14,7 +14,7 @@ A free, open-source menu bar app for macOS that gives your mouse real settings:
 - Opens at login. No Dock icon.
 - Speaks **English, Portuguese (Brazil) and Spanish**. It follows your Mac's language. To force one while testing: `DESKMATE_LANG=pt` (or `es`, `en`).
 
-<img alt="Deskmate Home screen listing a mouse, a keyboard and a display" src="docs/images/home.png">
+<img alt="Deskmate Home screen listing devices by type" src="docs/images/home.png">
 
 <img alt="Deskmate Buttons tab: one action per mouse button" src="docs/images/buttons.png">
 

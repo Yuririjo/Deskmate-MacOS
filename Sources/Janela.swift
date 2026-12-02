@@ -224,7 +224,7 @@ struct Ajustes: View {
                 if !baixas.isEmpty {
                     HStack(spacing: 8) { ForEach(baixas, id: \.id) { d in chip("\(d.nome) \(e.lidos[d.id]?.bateria ?? 0)%", Tema.alerta, "battery.25") }; Spacer() }
                 }
-                if e.dispositivos.count > 3 { ScrollView(showsIndicators: false) { grade } } else { grade }
+                if e.dispositivos.count > 6 { ScrollView(showsIndicators: false) { grade } } else { grade }
             }
             Spacer(minLength: 0)
             HStack(spacing: 14) {
