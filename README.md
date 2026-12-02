@@ -5,11 +5,11 @@
 A free, open-source menu bar app for macOS that gives your mouse real settings:
 
 - **Remap buttons** on any mouse: middle button, side buttons 4 and 5, and wheel tilt left/right. 32 actions in categories (navigation, productivity, system, windows, media, zoom, clicks), including back/forward, window snapping, media keys, shortcuts, opening apps, files or web pages.
-- **Remap function keys** only, and only the ones the device allows. A Logitech keyboard that declares its reprogrammable keys (HID++) gets exactly those; any other keyboard gets F1 to F12 and the media keys. On a Logitech keyboard each key can only become another function the keyboard itself has (search, emoji, mute…); on other keyboards, a media function.
-- **Logitech keyboards over Bluetooth (HID++ 2.0):** battery level and the top-row switch (media keys first, or F1 to F12 first). Tested on one keyboard model; other Logitech devices that speak HID++ may work.
+- **Remap function keys** only, and only the ones the device allows. A keyboard that declares its reprogrammable keys gets exactly those; any other keyboard gets F1 to F12 and the media keys. Each key can only become another function the keyboard itself has (search, emoji, mute…); on keyboards that do not declare any, a media function.
+- **Keyboards over Bluetooth:** battery level and the top-row switch (media keys first, or F1 to F12 first), for keyboards that report them. Tested on one keyboard model; others may work.
 - **Battery** in the menu bar, with a low-battery alert. It uses the level macOS reports, or a profile for devices that need one.
 - **DPI levels** for devices that have a profile.
-- Detects **any accessory from any brand**: mice, keyboards, monitors (Dell monitors included), cameras and audio devices. Every accessory shows up on the Home screen. Today mice get full button remapping; monitors, cameras and keyboards are listed as detected, and any device can be taught battery and DPI through a profile.
+- Works with **Dell, Logitech and many other brands**: Deskmate talks to devices through the standard interfaces macOS exposes, so it does not depend on one maker. It detects mice, keyboards, monitors, cameras, headsets and speakers. Every accessory shows up on the Home screen. Today mice get full button remapping; keyboards get function-key remapping; other devices are listed with what they report (type, connection, battery).
 - Shows each device's **driver**: maker, whether macOS already has one, or a third-party driver. Deskmate never searches the web, downloads or installs drivers.
 - Opens at login. No Dock icon.
 - Speaks **English, Portuguese (Brazil) and Spanish**. It follows your Mac's language. To force one while testing: `DESKMATE_LANG=pt` (or `es`, `en`).
@@ -65,7 +65,7 @@ Only fill in registers if you know what they do: writing to the wrong register c
 Detection only reads the system registry (HID, USB and displays). `Deskmate --list` prints what was detected.
 
 ## Limits
-- On keyboards without HID++, function-key remapping applies to every keyboard connected to the Mac, because macOS does not say which keyboard sent a key. Keys the keyboard fixes itself (such as Easy-Switch) stay grayed out.
+- On keyboards that do not declare their function keys, function-key remapping applies to every keyboard connected to the Mac, because macOS does not say which keyboard sent a key. Keys the keyboard fixes itself (such as Easy-Switch) stay grayed out.
 - Headsets and other Bluetooth audio devices are listed as detected only: no battery or controls.
 - Drivers are only reported, not installed: macOS has no public way to find the right driver for a device, so Deskmate only shows what is bound.
 - Displays, cameras and keyboards are recognized but not controlled: their protocols (DDC/CI, UVC and others) are not implemented.
@@ -88,7 +88,7 @@ If Deskmate helped you, a coffee supports my time and the next tools. It is opti
 [☕ Buy me a coffee](https://buymeacoffee.com/yuririjo)
 
 ## Legal
-Deskmate is an independent, unofficial app. It is not affiliated with or endorsed by any hardware maker. Brands and product names (such as Dell) belong to their owners and appear only to identify compatible devices. The Roboto font (Apache License 2.0) is in `Resources/Fonts/`.
+Deskmate is an independent, unofficial app. It is not affiliated with or endorsed by any hardware maker. Brands and product names (such as Dell and Logitech) belong to their owners and appear only to say which devices work. The Roboto font (Apache License 2.0) is in `Resources/Fonts/`.
 
 ## License
 MIT (see `LICENSE`).

@@ -5,11 +5,11 @@
 App gratuito e de código aberto para a barra de menu do macOS que dá ajustes de verdade ao seu mouse:
 
 - **Remapeia botões** de qualquer mouse: botão do meio, laterais 4 e 5 e inclinação da roda para esquerda/direita. São 32 ações em categorias (navegação, produtividade, sistema, janelas, multimídia, zoom, cliques), entre elas voltar/avançar página, organizar janelas, teclas de mídia, atalhos e abrir apps, arquivos ou páginas web.
-- **Personalize só as teclas de função**, e só as que o aparelho permite. Um teclado Logitech que declara as teclas reprogramáveis (HID++) mostra exatamente essas; qualquer outro teclado mostra F1 a F12 e as teclas de mídia. Em um teclado Logitech, cada tecla só vira outra função que o próprio teclado tem (busca, emoji, mudo…); em outros teclados, uma função de mídia.
-- **Teclados Logitech por Bluetooth (HID++ 2.0):** nível de bateria e a chave das teclas do topo (mídia primeiro ou F1 a F12 primeiro). Testado em um modelo de teclado; outros aparelhos Logitech com HID++ podem funcionar.
+- **Personalize só as teclas de função**, e só as que o aparelho permite. Um teclado que declara as teclas reprogramáveis mostra exatamente essas; qualquer outro teclado mostra F1 a F12 e as teclas de mídia. Cada tecla só vira outra função que o próprio teclado tem (busca, emoji, mudo…); em teclados que não declaram nenhuma, uma função de mídia.
+- **Teclados por Bluetooth:** nível de bateria e a chave das teclas do topo (mídia primeiro ou F1 a F12 primeiro), nos teclados que informam isso. Testado em um modelo de teclado; outros podem funcionar.
 - **Bateria** na barra de menu, com aviso de carga baixa. Usa o nível que o macOS informa, ou um perfil para aparelhos que precisam dele.
 - **Níveis de DPI** para aparelhos que têm perfil.
-- Detecta **qualquer acessório de qualquer marca**: mouses, teclados, monitores (inclusive monitores Dell), câmeras e dispositivos de áudio. Todo acessório aparece na tela inicial. Hoje os mouses têm remapeamento completo de botões; monitores, câmeras e teclados aparecem como detectados, e qualquer aparelho pode ganhar bateria e DPI por meio de um perfil.
+- Funciona com **Dell, Logitech e muitas outras marcas**: o Deskmate fala com os aparelhos pelas interfaces padrão que o macOS oferece, então não depende de um fabricante. Detecta mouses, teclados, monitores, câmeras, headsets e caixas de som. Todo acessório aparece na tela inicial. Hoje os mouses têm remapeamento completo de botões; os teclados têm remapeamento das teclas de função; os outros aparelhos aparecem com o que informam (tipo, conexão, bateria).
 - Mostra o **driver** de cada aparelho: fabricante, se o macOS já tem um ou se é de terceiros. O Deskmate nunca faz busca na web, nem baixa ou instala drivers.
 - Abre ao ligar o Mac. Sem ícone no Dock.
 - Fala **inglês, português (Brasil) e espanhol**, de acordo com o idioma do seu Mac.
@@ -65,7 +65,7 @@ Só preencha registros se souber o que fazem: escrever no registro errado muda a
 A detecção só lê o registro do sistema (HID, USB e telas). `Deskmate --list` mostra o que foi detectado.
 
 ## Limites
-- Em teclados sem HID++, a troca das teclas de função vale para todo teclado ligado ao Mac, porque o macOS não diz qual teclado enviou a tecla. Teclas que o próprio teclado fixa (como o Easy-Switch) ficam em cinza.
+- Em teclados que não declaram as teclas de função, a troca das teclas de função vale para todo teclado ligado ao Mac, porque o macOS não diz qual teclado enviou a tecla. Teclas que o próprio teclado fixa (como o Easy-Switch) ficam em cinza.
 - Fones e outros aparelhos de áudio Bluetooth aparecem só como detectados: sem bateria nem controles.
 - Drivers só são informados, não instalados: o macOS não tem forma pública de achar o driver certo, então o Deskmate só mostra o que está ligado.
 - Telas, câmeras e teclados são reconhecidos, mas não controlados: seus protocolos (DDC/CI, UVC e outros) não estão implementados.
@@ -82,7 +82,7 @@ Se o Deskmate ajudou você, um café ajuda a pagar meu tempo e as próximas ferr
 [☕ Buy me a coffee](https://buymeacoffee.com/yuririjo)
 
 ## Aviso legal
-Deskmate é um app independente e não oficial. Não tem ligação com nenhum fabricante de hardware nem é apoiado por algum. Marcas e nomes de produtos (como Dell) são dos seus donos e aparecem só para identificar aparelhos compatíveis. A fonte Roboto (Apache License 2.0) está em `Resources/Fonts/`.
+Deskmate é um app independente e não oficial. Não tem ligação com nenhum fabricante de hardware nem é apoiado por algum. Marcas e nomes de produtos (como Dell e Logitech) são dos seus donos e aparecem só para dizer quais aparelhos funcionam. A fonte Roboto (Apache License 2.0) está em `Resources/Fonts/`.
 
 ## Licença
 MIT (veja `LICENSE`).

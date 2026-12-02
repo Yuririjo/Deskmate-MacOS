@@ -328,7 +328,7 @@ func definirTeclasDoTopo(_ d: Dispositivo, midiaPrimeiro valor: Bool) {
     }
 }
 
-// Function-key remapping the way the maker's software does it, with HID++ 0x1B04 "set reporting":
+// Function-key remapping, with HID++ 0x1B04 "set reporting":
 // - a key set to a device function (`fn:<cid>`) gets that function as its target: the keyboard itself does the work, we are not in the loop;
 // - a key set to "nada" is diverted to us and we ignore its presses.
 // Both are temporary (a reconnect drops them), so every refresh sends them again. The first time a keyboard is seen, anything left by an
