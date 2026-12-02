@@ -410,10 +410,18 @@ struct Ajustes: View {
     private func linha(_ chave: String, _ titulo: String, funcoes: [(id: String, nome: String)]? = nil, soMidia: Bool = false) -> some View {
         let atual = e.ajustes[chave] ?? "padrao"
         let aceso = pressionado == chave
+        let caixaDaAcao = HStack {
+                Text(nomeDaAcao(atual)).font(Tema.roboto(13)).lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tema.textoFraco)
+            }
+            .padding(.horizontal, 10).frame(width: 200, height: 30)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Tema.fundo))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Tema.linha))
         return HStack(spacing: 12) {
             Image(systemName: iconesDosBotoes[chave] ?? "circle").foregroundStyle(Tema.azulTexto).frame(width: 20).accessibilityHidden(true)
             Text(titulo).font(Tema.roboto(14, "Medium")).frame(maxWidth: .infinity, alignment: .leading)
-            Menu {
+            if emRender { caixaDaAcao } else { Menu {
                 ForEach(acoesFixas, id: \.self) { id in botaoAcao(chave, id, atual) }
                 Divider()
                 if let funcoes {
@@ -432,18 +440,9 @@ struct Ajustes: View {
                     Button(t("Open file, folder or app…")) { escolherArquivoPara(chave) }
                     Button(t("Open web page…")) { escolherPaginaPara(chave) }
                 }
-            } label: {
-                HStack {
-                    Text(nomeDaAcao(atual)).font(Tema.roboto(13)).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(Tema.textoFraco)
-                }
-                .padding(.horizontal, 10).frame(width: 200, height: 30)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Tema.fundo))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Tema.linha))
-            }
+            } label: { caixaDaAcao }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .accessibilityLabel(tf("Action for %@", titulo))
+            .accessibilityLabel(tf("Action for %@", titulo)) }
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
         .background(aceso ? Tema.azul.opacity(0.32) : selecionado == chave ? Tema.azul.opacity(0.14) : Color.clear)
@@ -746,7 +745,9 @@ enum Janela {
 
 // Writes PNGs of the pages (light and dark) so you can check the look without opening a window: `Deskmate --render <pasta> [--demo]`.
 // With --demo, uses example devices (keyboard, display) just to see the Home layout.
+var emRender = false // the preview renderer cannot draw native pop-up menus, so it draws the closed menu box instead
 @MainActor func renderizar(_ pasta: String, demo: Bool) {
+    emRender = true
     registrarFontes()
     // example devices (made-up ids) to see the layout; the example profile only exists during this run
     func ex(_ nome: String, _ t: TipoDispositivo, _ v: Int, _ p: Int, _ c: String) -> Dispositivo {
